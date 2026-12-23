@@ -126,7 +126,7 @@ function createApp({ dbFile, adminPassword } = {}) {
   function regionsWithTracks(onlyRegion = null) {
     const regions = q('SELECT id, name, open_at, admin_hash IS NOT NULL AS has_admin FROM regions ORDER BY sort, id').all()
       .filter((r) => onlyRegion == null || r.id === onlyRegion);
-    const tracks = q('SELECT id, region_id, name FROM classes ORDER BY sort, id').all();
+    const tracks = q('SELECT c.id, c.region_id, c.name, (SELECT COUNT(*) FROM members m WHERE m.class_id = c.id) AS count FROM classes c ORDER BY c.sort, c.id').all();
     return regions.map((r) => ({ ...r, has_admin: !!r.has_admin, tracks: tracks.filter((t) => t.region_id === r.id) }));
   }
 
@@ -170,7 +170,8 @@ function createApp({ dbFile, adminPassword } = {}) {
     res.json({
       me: { id: m.id, name: m.name, trackId: m.class_id, trackName: m.track_name, regionId: m.region_id, regionName: m.region_name },
       // 지역끼리는 완전히 분리: 내 지역 정보만 내려 준다
-      regions: regionsWithTracks(m.region_id).map((r) => ({ id: r.id, name: r.name, tracks: r.tracks })),
+      // 명단이 비어 있는 칸(예: 아직 등록 안 한 운영진)은 수강생 화면에 보이지 않게 한다
+      regions: regionsWithTracks(m.region_id).map((r) => ({ id: r.id, name: r.name, tracks: r.tracks.filter((t) => t.count > 0).map(({ id, name }) => ({ id, name })) })),
       received: counts.total || 0,
       unread: counts.unread || 0,
       open: isOpenAt(openAt),

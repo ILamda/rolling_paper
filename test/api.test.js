@@ -20,7 +20,7 @@ test('쪽지 흐름: 등록 → 로그인 → 보내기 → 공개 전 잠금 �
     // 트랙 이름이 지역마다 실제 과정명으로 만들어진다
     const trackNames = db.prepare('SELECT r.name AS region, c.name FROM classes c JOIN regions r ON r.id = c.region_id ORDER BY r.sort, c.sort').all()
       .map((x) => `${x.region} ${x.name}`);
-    assert.deepStrictEqual(trackNames, ['대전 디지털마케팅', '대전 AX 워크플로우', '대구 AX 워크플로우', '대구 스마트 팩토리', '부산 스마트 팩토리', '부산 디지털마케팅', '부산 AX 워크플로우']);
+    assert.deepStrictEqual(trackNames, ['대전 디지털마케팅', '대전 AX 워크플로우', '대전 운영진', '대구 AX 워크플로우', '대구 스마트 팩토리', '대구 운영진', '부산 스마트 팩토리', '부산 디지털마케팅', '부산 AX 워크플로우', '부산 운영진']);
     const codes = Object.fromEntries(db.prepare('SELECT name, code, id FROM members').all().map((m) => [m.name, m]));
 
     // 등록 안 된 사람은 못 들어온다
@@ -95,6 +95,12 @@ test('쪽지 흐름: 등록 → 로그인 → 보내기 → 공개 전 잠금 �
     assert.strictEqual((await call('GET', `/api/board/${daejeonTrack}`, null, c)).status, 404);
     r = await call('POST', '/api/notes', { recipientId: codes['가나'].id, body: '부산에서 응원해요!' }, c);
     assert.strictEqual(r.status, 404);
+    // 같은 지역 운영진(매니저)에게도 보낼 수 있다
+    r = await call('POST', '/api/admin/members', { text: '대전, 운영진, 매니저김' }, admin);
+    assert.strictEqual(r.body.added, 1);
+    const staff = db.prepare("SELECT id FROM members WHERE name = '매니저김'").get();
+    r = await call('POST', '/api/notes', { recipientId: staff.id, body: '매니저님 덕분에 잘 마쳤어요!' }, d);
+    assert.strictEqual(r.body.status, 'approved');
     // 같은 지역 다른 트랙은 가능
     r = await call('POST', '/api/notes', { recipientId: codes['가나'].id, body: '2트랙에서 응원해요!' }, d);
     assert.strictEqual(r.body.status, 'approved');
@@ -118,5 +124,5 @@ test('예전 기본 이름(1트랙...)으로 만든 DB는 실제 트랙 이름�
   const { openDb } = require('../src/db');
   const db = openDb(file);
   const names = db.prepare('SELECT name FROM classes ORDER BY region_id, sort').all().map((x) => x.name);
-  assert.deepStrictEqual(names, ['디지털마케팅', '직접 바꾼 이름', 'AX 워크플로우', '스마트 팩토리', '스마트 팩토리', '디지털마케팅', 'AX 워크플로우']);
+  assert.deepStrictEqual(names, ['디지털마케팅', '직접 바꾼 이름', '운영진', 'AX 워크플로우', '스마트 팩토리', '운영진', '스마트 팩토리', '디지털마케팅', 'AX 워크플로우', '운영진']);
 });

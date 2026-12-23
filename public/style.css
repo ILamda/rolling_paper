@@ -118,7 +118,8 @@ a { color: inherit; }
   padding: 48px 56px; color: #fff;
   background: linear-gradient(150deg, #c20f2b 0%, #d4202f 42%, #e2473f 68%, #ef8a73 100%);
 }
-.hero-top { display: flex; align-items: center; }
+.hero-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.hero-logo { width: 104px; height: auto; display: block; }
 .hero-pill { padding: 8px 18px; border-radius: 999px; background: rgba(255,255,255,.18); font-size: .9rem; font-weight: 600; }
 .hero-body { position: relative; z-index: 1; margin-top: auto; }
 .login h1 { font-size: clamp(2.4rem, 4.4vw, 3.6rem); line-height: 1.22; letter-spacing: -0.035em; margin: 0 0 20px; font-weight: 800; color: #fff; }
@@ -338,6 +339,7 @@ main { padding: 48px clamp(16px, 3vw, 32px) 112px; max-width: 1200px; margin: 0 
   .login { grid-template-columns: 1fr; min-height: 0; }
   .login-hero { padding: 28px 24px 32px; gap: 28px; }
   .hero-art { display: none; }
+  .hero-logo { width: 76px; }
   .login h1 { font-size: 2.2rem; }
   .login .lead { font-size: 1rem; }
   .hero-facts dd { font-size: .88rem; }
@@ -373,3 +375,7 @@ main { padding: 48px clamp(16px, 3vw, 32px) 112px; max-width: 1200px; margin: 0 
   .sticky::before { display: none; }
   .sticky .paper { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
+
+/* 운영진 칸: 트랙과 구분 */
+.chip.staff { margin-left: 12px; position: relative; }
+.chip.staff::before { content: ''; position: absolute; left: -10px; top: 25%; height: 50%; border-left: 1px solid var(--line-strong); }

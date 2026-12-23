@@ -141,7 +141,7 @@
     $app.replaceChildren(
       h('div.login',
         h('section.login-hero',
-          h('div.hero-top', h('span.hero-pill', meta.title)),
+          h('div.hero-top', h('span.hero-pill', meta.title), h('img.hero-logo', { src: '/img/letsgrow.webp', alt: "Let's Grow" })),
           h('div.hero-body',
             h('h1', '고마웠던 동기에게,', h('br'), '응원 ', h('mark', '한마디')),
             h('p.lead', meta.subtitle || '함께한 동료에게 마음을 남겨 주세요.')
@@ -222,7 +222,7 @@
       me.regions.length > 1 ? h('span.divider') : null,
       h('div.chips', { role: 'tablist', 'aria-label': '트랙' }, region.tracks.map((t) =>
         h('button.chip', {
-          className: `chip${t.id === trackId ? ' on' : ''}`, role: 'tab', 'aria-selected': String(t.id === trackId),
+          className: `chip${t.id === trackId ? ' on' : ''}${t.name === '운영진' ? ' staff' : ''}`, role: 'tab', 'aria-selected': String(t.id === trackId),
           onclick: () => (location.hash = `#/board/${t.id}`),
         }, t.name, t.id === me.me.trackId ? h('span.mine', { title: '내 트랙' }) : null)))
     );

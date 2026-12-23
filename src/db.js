@@ -4,6 +4,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 
+const STAFF_TRACK = '운영진';
+
 // 기본 구성 (관리자 화면에서 바꿀 수 있다)
 const DEFAULT_REGIONS = [
   ['대전', ['디지털마케팅', 'AX 워크플로우']],
@@ -104,6 +106,15 @@ function migrate(db) {
     }
     db.prepare("INSERT INTO settings (key, value) VALUES ('track_names_v1', '1')").run();
   }
+
+  // 지역마다 '운영진' 칸을 한 번만 만든다 (매니저도 쪽지를 받을 수 있게). 관리자가 지우면 다시 만들지 않는다.
+  if (!db.prepare("SELECT 1 FROM settings WHERE key = 'staff_track_v1'").get()) {
+    for (const r of db.prepare('SELECT id FROM regions').all()) {
+      if (db.prepare('SELECT 1 FROM classes WHERE region_id = ? AND name = ?').get(r.id, STAFF_TRACK)) continue;
+      db.prepare('INSERT INTO classes (region_id, name, sort) VALUES (?, ?, 99)').run(r.id, STAFF_TRACK);
+    }
+    db.prepare("INSERT INTO settings (key, value) VALUES ('staff_track_v1', '1')").run();
+  }
 }
 
 function now() {
@@ -156,4 +167,5 @@ function tx(db, fn) {
   }
 }
 
-module.exports = { openDb, newCode, hashPassword, checkPassword, getSetting, setSetting, tx, now, CODE_ALPHABET };
+module.exports = {
+  STAFF_TRACK, openDb, newCode, hashPassword, checkPassword, getSetting, setSetting, tx, now, CODE_ALPHABET };
