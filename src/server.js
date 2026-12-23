@@ -131,6 +131,12 @@ function createApp({ dbFile, adminPassword } = {}) {
   }
 
   // ── 공개 ───────────────────────────────────────────────────
+  // 배포 플랫폼이 서버가 살아 있는지 확인하는 주소
+  app.get('/healthz', (req, res) => {
+    q('SELECT 1').get();
+    res.json({ ok: true });
+  });
+
   app.get('/api/meta', (req, res) => {
     const s = settings();
     res.json({ title: s.title, subtitle: s.subtitle, now: now() });

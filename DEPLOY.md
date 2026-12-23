@@ -7,7 +7,7 @@
 |---|---|---|
 | A. 리눅스 서버 직접 (VPS, 사내 서버) | 서버를 이미 갖고 있거나 도메인을 직접 관리할 때 | 월 5천~1만 원대 / 중간 |
 | B. Docker | Docker를 쓰는 서버가 있을 때 | 서버에 따라 / 쉬움 |
-| C. 클라우드 플랫폼 (Railway, Fly.io, Render) | 서버 관리 없이 빨리 띄우고 싶을 때 | 월 몇 달러 / 가장 쉬움 |
+| C. Railway (추천) | 서버 관리 없이 빨리 띄우고 싶을 때 | 월 5달러 안팎 / 가장 쉬움 |
 
 > 280명, 수천 장 규모면 가장 작은 사양(CPU 1개, 메모리 512MB~1GB)으로 충분합니다.
 
@@ -80,14 +80,33 @@ HTTPS는 A의 5)처럼 nginx를 앞에 두면 됩니다.
 
 ---
 
-## C. 클라우드 플랫폼 (Railway 예시)
-1. railway.app 에서 GitHub 저장소를 연결해 새 프로젝트를 만듭니다. (Dockerfile을 자동으로 인식)
-2. **Volume** 을 추가하고 마운트 경로를 `/data` 로 정합니다. ← 꼭 해야 합니다
-3. Variables에 `ADMIN_PASSWORD` 를 넣습니다.
-4. Settings → Networking 에서 도메인을 발급받거나 내 도메인을 연결합니다. (HTTPS 자동)
+## C. Railway (추천)
 
-Fly.io, Render도 같습니다. **볼륨(Persistent Disk)을 `/data`에 붙이는 것**만 잊지 마세요.
-디스크가 없는 무료 요금제에서는 재배포할 때마다 데이터가 지워집니다.
+저장소에 `railway.toml`이 있어서 Railway가 Dockerfile로 빌드하고, `/healthz`로 서버 상태를 확인합니다.
+
+1. **프로젝트 만들기**: railway.com 에 GitHub 계정으로 로그인 → New Project → Deploy from GitHub repo → `ilamda/rolling_paper` 선택
+2. **브랜치 지정**: 서비스 Settings → Source 에서 배포할 브랜치를 고릅니다. (main에 합쳤다면 main)
+3. **볼륨 붙이기** ← 꼭 해야 합니다
+   서비스를 오른쪽 클릭(또는 `⌘K`) → Attach Volume → Mount path에 `/data` 입력
+4. **환경 변수**: Variables 탭에서 `ADMIN_PASSWORD` 추가 (전체 관리자 비밀번호, 길게)
+   `PORT`, `DB_FILE`, `COOKIE_SECURE`는 Dockerfile에 이미 들어 있어서 넣지 않아도 됩니다.
+5. **배포 확인**: Deployments 탭에서 초록색(Active)이 되면 Settings → Networking → Generate Domain 으로 임시 주소를 만들어 접속해 봅니다.
+6. **내 도메인 연결**: Settings → Networking → Custom Domain 에 `paper.alittlegarden.kr` 입력
+   Railway가 알려 주는 값을 도메인 DNS 관리 화면에 넣습니다.
+
+   | 종류 | 이름(호스트) | 값 |
+   |---|---|---|
+   | CNAME | `paper` | Railway가 보여 주는 주소 (예: `abcd1234.up.railway.app`) |
+   | TXT | Railway가 요청하면 | Railway가 보여 주는 값 |
+
+   DNS가 반영되면(보통 몇 분, 길면 몇 시간) HTTPS 인증서가 자동으로 붙습니다.
+7. `https://paper.alittlegarden.kr/admin` 에 `ADMIN_PASSWORD`로 로그인해서 명단을 등록합니다.
+
+> 서비스 인스턴스(Replicas)는 **1개**로 두세요. 데이터가 볼륨의 파일 하나에 있어서 여러 개로 늘리면 안 됩니다.
+
+**백업**: Railway 볼륨 화면의 Backups에서 스냅샷을 만들 수 있어요(요금제에 따라 다름). 행사 직전·직후에 한 번씩 만들어 두세요.
+
+Fly.io, Render도 방법은 같습니다. **볼륨(Persistent Disk)을 `/data`에 붙이는 것**만 잊지 마세요.
 
 ---
 
