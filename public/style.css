@@ -40,8 +40,6 @@ body {
   font-family: var(--font);
   color: var(--ink);
   background-color: var(--bg);
-  background-image: radial-gradient(var(--dot) 1px, transparent 1.2px);
-  background-size: 24px 24px;
   letter-spacing: -0.01em;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -114,16 +112,40 @@ a { color: inherit; }
 /* ─────────────────────────────────────────────
    로그인
    ───────────────────────────────────────────── */
-.login {
-  min-height: 100vh; display: grid; grid-template-columns: 1.1fr 1fr; align-items: center;
-  max-width: 1120px; margin: 0 auto; padding: 40px 32px; gap: 64px;
+.login { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); background: #fff; }
+.login-hero {
+  position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between;
+  padding: 48px 56px; background: #17171a; color: #f2f0ed;
 }
-.login .eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: .82rem; font-weight: 700; letter-spacing: .02em; color: var(--primary); margin: 0 0 18px; }
-.login .eyebrow::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--primary); }
-.login h1 { font-size: clamp(2.2rem, 4.6vw, 3.4rem); line-height: 1.18; letter-spacing: -0.035em; margin: 0 0 20px; font-weight: 700; }
-.login .lead { font-size: 1.1rem; color: var(--ink-2); line-height: 1.6; margin: 0 0 36px; }
-.login .regions { display: flex; flex-wrap: wrap; gap: 8px; }
-.login .regions span { padding: 7px 14px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: .85rem; font-weight: 600; background: rgba(255,255,255,.6); color: var(--ink-2); }
+.login-hero::after {
+  /* 은은한 레드 빛 */
+  content: ''; position: absolute; right: -20%; bottom: -30%; width: 70%; aspect-ratio: 1; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(165,0,52,.45), transparent); pointer-events: none;
+}
+.hero-top { display: flex; align-items: center; gap: 12px; font-size: .78rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: #a3a09b; }
+.hero-mark { position: relative; width: 26px; height: 26px; }
+.hero-mark i { position: absolute; width: 16px; height: 16px; border-radius: 3px; }
+.hero-mark i:nth-child(1) { left: 0; top: 0; background: #f2f0ed; }
+.hero-mark i:nth-child(2) { left: 10px; top: 5px; background: #8f8b86; mix-blend-mode: screen; }
+.hero-mark i:nth-child(3) { left: 5px; top: 10px; background: var(--primary); }
+.hero-body { position: relative; z-index: 1; max-width: 520px; }
+.hero-kicker { display: flex; align-items: center; gap: 12px; margin: 0 0 20px; font-size: .9rem; font-weight: 600; color: #e05a7e; }
+.hero-kicker::before { content: ''; width: 28px; height: 2px; background: currentColor; }
+.login h1 { font-size: clamp(2.4rem, 4.8vw, 3.8rem); line-height: 1.12; letter-spacing: -0.04em; margin: 0 0 20px; font-weight: 700; color: #fff; }
+.login .lead { font-size: 1.08rem; color: #b7b3ad; line-height: 1.65; margin: 0; }
+.hero-facts { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; margin: 0; border-top: 1px solid rgba(255,255,255,.14); }
+.hero-facts div { padding: 18px 16px 0 0; }
+.hero-facts div + div { padding-left: 16px; border-left: 1px solid rgba(255,255,255,.14); }
+.hero-facts dt { font-size: .74rem; color: #8f8b86; margin-bottom: 4px; }
+.hero-facts dd { margin: 0; font-size: .98rem; font-weight: 600; color: #f2f0ed; font-variant-numeric: tabular-nums; }
+.login-panel { display: flex; align-items: center; justify-content: center; padding: 48px 32px; }
+.login-form { width: 100%; max-width: 380px; }
+.login-form h2 { font-size: 1.6rem; margin: 0 0 8px; letter-spacing: -0.03em; }
+.login-form p.sub { color: var(--ink-3); font-size: .93rem; margin: 0 0 32px; }
+.login-form .btn { margin-top: 14px; height: 54px; font-size: 1.02rem; }
+.login-form .note-fine { margin: 28px 0 0; padding-top: 20px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: .84rem; line-height: 1.6; }
+.staff-link { display: inline-block; margin-top: 10px; font-size: .84rem; font-weight: 600; color: var(--ink-2); text-decoration: none; }
+.staff-link:hover { color: var(--primary); }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 28px; box-shadow: var(--shadow-lg); }
 .login-card { padding: 40px; position: relative; }
 .login-card h2 { font-size: 1.35rem; margin: 0 0 6px; letter-spacing: -0.02em; }
@@ -135,13 +157,8 @@ a { color: inherit; }
   border: 1px solid var(--line-strong); border-radius: 16px; background: #faf8f6; outline: none; transition: border-color .15s, box-shadow .15s;
 }
 .code-input::placeholder { color: #c9c7c0; }
-.code-input:focus { border-color: var(--primary); box-shadow: 0 0 0 4px rgba(165,0,52,.1); background: #fff; }
-.login-card .btn { margin-top: 16px; height: 54px; font-size: 1.02rem; }
+.code-input:focus { border-color: var(--ink); box-shadow: 0 0 0 4px rgba(23,23,26,.06); background: #fff; }
 .err { color: var(--danger); font-size: .88rem; min-height: 1.3em; margin: 12px 0 0; }
-.login-card .note-fine { margin: 18px 0 0; padding-top: 18px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: .82rem; line-height: 1.6; }
-.hero-stack { position: relative; height: 210px; margin-top: 48px; }
-.hero-stack .sticky { position: absolute; width: 170px; height: 170px; }
-.hero-stack .sticky .text { font-size: .92rem; }
 
 /* ─────────────────────────────────────────────
    앱 헤더
@@ -325,9 +342,12 @@ main { padding: 48px clamp(16px, 3vw, 32px) 112px; max-width: 1200px; margin: 0 
 @keyframes toast { 0% { opacity: 0; translate: 0 12px; } 8%, 88% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
 
 @media (max-width: 860px) {
-  .login { grid-template-columns: 1fr; gap: 32px; padding-top: 48px; }
-  .hero-stack { display: none; }
-  .login .lead { margin-bottom: 20px; }
+  .login { grid-template-columns: 1fr; min-height: 0; }
+  .login-hero { padding: 28px 24px 32px; gap: 40px; }
+  .login h1 { font-size: 2.2rem; }
+  .login .lead { font-size: 1rem; }
+  .hero-facts dd { font-size: .88rem; }
+  .login-panel { padding: 36px 24px 48px; }
 }
 @media (max-width: 640px) {
   .topbar { height: auto; flex-wrap: wrap; gap: 10px; padding-top: 10px; padding-bottom: 10px; }

@@ -117,28 +117,32 @@
       input, btn, err
     );
 
-    const samples = [
-      ['butter', '함께해서 든든했어요. 다음 프로젝트에서도 꼭 만나요!', { left: '0px', top: '20px' }, -4],
-      ['sky', '수료 축하합니다 🎉', { left: '150px', top: '0px' }, 3],
-      ['sage', '덕분에 끝까지 올 수 있었어요', { left: '300px', top: '30px' }, -2],
-    ];
     $app.replaceChildren(
       h('div.login',
-        h('section',
-          h('p.eyebrow', '디지털 과정 수료를 축하합니다'),
-          h('h1', meta.title),
-          h('p.lead', meta.subtitle || '함께한 동료에게 마음을 남겨 주세요.'),
-          h('div.hero-stack', samples.map(([c, t, pos, r]) => {
-            const s = sticky({ color: c, r }, h('div.text', t));
-            Object.assign(s.style, pos);
-            return s;
-          }))
+        h('section.login-hero',
+          h('div.hero-top',
+            h('span.hero-mark', h('i'), h('i'), h('i')),
+            h('span', 'Digital Course · Class of 2027')
+          ),
+          h('div.hero-body',
+            h('p.hero-kicker', '수료를 축하합니다'),
+            h('h1', meta.title),
+            h('p.lead', meta.subtitle || '함께한 동료에게 마음을 남겨 주세요.')
+          ),
+          h('dl.hero-facts',
+            h('div', h('dt', '수료식'), h('dd', '2027. 01. 19')),
+            h('div', h('dt', '공개'), h('dd', '행사 종료 후')),
+            h('div', h('dt', '쪽지'), h('dd', '받은 사람만'))
+          )
         ),
-        h('section.card.login-card',
-          h('h2', '로그인'),
-          h('p.sub', '운영진에게 받은 6자리 접속 코드를 입력해 주세요.'),
-          form,
-          h('p.note-fine', '쪽지는 받은 사람만 읽을 수 있어요. 익명으로 남길 수도 있고, 수료식 행사가 모두 끝난 뒤에 공개됩니다.')
+        h('section.login-panel',
+          h('div.login-form',
+            h('h2', '로그인'),
+            h('p.sub', '운영진에게 받은 6자리 접속 코드를 입력해 주세요.'),
+            form,
+            h('p.note-fine', '코드를 받지 못했거나 잊어버렸다면 소속 트랙 운영진에게 문의해 주세요.'),
+            h('a.staff-link', { href: '/admin' }, '운영진 로그인 →')
+          )
         )
       )
     );
