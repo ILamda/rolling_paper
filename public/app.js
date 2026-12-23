@@ -247,7 +247,7 @@
       h('div.page-head',
         h('div',
           h('p.eyebrow', data.track.region_name, h('span.dot'), data.track.name, h('span.dot'), `${data.members.length}명`),
-          h('h1', h('span.hello', `안녕하세요, ${me.me.name}님`), '함께한 동료에게 마음을 전해 보세요'),
+          h('h1', h('span.hello', `안녕하세요, ${me.me.name}님`), '함께한 동료에게 ', h('mark', '마음'), '을 전해 보세요'),
           h('p.desc', '이름을 누르면 쪽지를 쓸 수 있어요. 쪽지는 받은 분만 읽을 수 있습니다.')
         )
       ),
@@ -346,7 +346,7 @@
         h('i', { style: { background: `var(--${PALETTE[i % 6]})`, transform: `translateX(${(i - (shown - 1) / 2) * 18}px) rotate(${(rnd(i + 3, 2) * 16 - 8).toFixed(1)}deg)` } })));
 
       shell('inbox',
-        h('div.page-head', h('div', h('p.eyebrow', '받은 쪽지'), h('h1', `${me.me.name}님에게 도착한 쪽지`))),
+        h('div.page-head', h('div', h('p.eyebrow', '받은 쪽지'), h('h1', h('mark', me.me.name), '님에게 도착한 쪽지'))),
         h('section.card.locked',
           h('p.eyebrow', '공개까지 남은 시간'),
           h('div.countdown', { 'aria-live': 'off' }, cells),
@@ -376,7 +376,7 @@
 
     shell('inbox',
       h('div.page-head',
-        h('div', h('p.eyebrow', '받은 쪽지', h('span.dot'), `${data.count}개`), h('h1', `${me.me.name}님에게 도착한 쪽지`),
+        h('div', h('p.eyebrow', '받은 쪽지', h('span.dot'), `${data.count}개`), h('h1', h('mark', me.me.name), '님에게 도착한 쪽지'),
           h('p.desc', '함께한 동료들이 남긴 마음이에요. 쪽지를 누르면 크게 볼 수 있어요.')),
         data.notes.length ? h('button.btn.secondary.small', { onclick: () => print() }, 'PDF로 저장') : null
       ),

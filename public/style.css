@@ -335,6 +335,122 @@ main { padding: 48px clamp(16px, 3vw, 32px) 112px; max-width: 1200px; margin: 0 
 }
 @keyframes toast { 0% { opacity: 0; translate: 0 12px; } 8%, 88% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
 
+
+/* ═════════════════════════════════════════════
+   포스터 테마 — 굵은 잉크 선, 딱 떨어지는 그림자, 레드 포인트
+   (수료식 장표와 같은 톤, 살짝 키치하게)
+   ═════════════════════════════════════════════ */
+:root {
+  --ink: #141414;
+  --paper: #f7f2ea;
+  --hard: 4px 4px 0 var(--ink);
+  --hard-sm: 3px 3px 0 var(--ink);
+  --butter: #ffe27a;
+  --peach: #ffc29e;
+  --rose: #ffaac0;
+  --lilac: #cdbcff;
+  --sky: #a6d6ff;
+  --sage: #aee8bb;
+}
+body { background: var(--paper); }
+mark { background: var(--primary); color: #fff; padding: 0 .18em; border-radius: 6px; }
+
+/* 상단 바 */
+.topbar { height: 68px; background: var(--paper); backdrop-filter: none; border-bottom: 2px solid var(--ink); }
+.logo { font-weight: 800; font-size: 1.05rem; }
+.logo-mark i { border: 2px solid var(--ink); border-radius: 2px; }
+.logo-mark i:first-child { background: #fff; }
+.logo-mark i:last-child { background: var(--primary); box-shadow: none; }
+.region-tag { background: var(--ink); color: #fff; border-radius: 6px; padding: 3px 9px; }
+.seg { background: transparent; padding: 0; gap: 4px; }
+.seg a, .seg button { height: 38px; border: 2px solid transparent; font-weight: 700; color: var(--ink); }
+.seg a:hover, .seg button:hover { border-color: var(--ink); }
+.seg .on { background: var(--ink); color: #fff; box-shadow: none; border-color: var(--ink); }
+.seg .on .count { background: #fff; color: var(--ink); }
+.seg .on .count.new { background: var(--primary); color: #fff; }
+.count { background: var(--ink); }
+
+/* 버튼 */
+.btn { border: 2px solid var(--ink); box-shadow: var(--hard-sm); font-weight: 700; transition: transform .1s, box-shadow .1s, background .15s; }
+.btn:hover { background: var(--primary-hover); }
+.btn:active, .btn:hover:not(:disabled) { transform: translate(1px, 1px); box-shadow: 2px 2px 0 var(--ink); }
+.btn.secondary { background: #fff; border-color: var(--ink); }
+.btn.secondary:hover { background: #fff; }
+.btn.danger { background: #fff; border-color: var(--ink); color: var(--danger); }
+.login-form .btn { box-shadow: none; border-color: var(--primary); }
+.login-form .btn:hover { transform: none; box-shadow: none; }
+
+/* 페이지 머리 */
+.page-head .eyebrow { color: var(--ink); font-weight: 700; text-transform: none; }
+.page-head .eyebrow .dot { opacity: 1; background: var(--primary); }
+.page-head .hello { display: block; width: fit-content; padding: 4px 10px; margin-bottom: 14px; border: 2px solid var(--ink); border-radius: 999px; background: #fff; color: var(--ink); font-size: .88rem; font-weight: 700; transform: rotate(-1.5deg); }
+.page-head h1 { font-size: clamp(1.8rem, 3.6vw, 2.7rem); font-weight: 800; letter-spacing: -0.04em; word-break: keep-all; }
+.sticky .paper { padding-top: 26px; }
+.page-head .desc { color: #4a4a4a; }
+
+/* 칩 */
+.chip { height: 40px; border: 2px solid var(--ink); color: var(--ink); background: #fff; font-weight: 700; }
+.chip:hover { border-color: var(--ink); box-shadow: var(--hard-sm); transform: translate(-1px, -1px); }
+.chip.on { background: var(--primary); border-color: var(--ink); color: #fff; box-shadow: var(--hard-sm); }
+.chip .mine { background: var(--ink); }
+.chip.staff { background: var(--butter); }
+.chip.staff.on { background: var(--primary); }
+.chip.staff::before { border-left: 2px solid var(--ink); }
+.divider { width: 2px; background: var(--ink); }
+
+/* 사람 카드 */
+.people { gap: 16px; }
+.person { border: 2px solid var(--ink); border-radius: 14px; background: #fff; box-shadow: none; transition: transform .12s, box-shadow .12s; }
+.person:hover:not(:disabled) { transform: translate(-2px, -2px); box-shadow: var(--hard); border-color: var(--ink); }
+.person:disabled { background: var(--butter); }
+.avatar { border: 2px solid var(--ink); border-radius: 10px; color: var(--ink); font-weight: 800; transform: rotate(-3deg); }
+.person:nth-child(even) .avatar { transform: rotate(3deg); }
+.person .name { font-weight: 800; }
+.person .act { color: #6b6b6b; font-weight: 600; }
+.person:hover:not(:disabled) .act { color: var(--primary); }
+.pill { border: 1.5px solid var(--ink); background: var(--sage); color: var(--ink); }
+.pill.me-pill { background: var(--ink); color: #fff; }
+
+.empty { border: 2px dashed var(--ink); border-radius: 16px; background: #fff; }
+
+/* 스티키 노트: 굵은 선 + 테이프 */
+.sticky::before { display: none; }
+.sticky .paper { border: 2px solid var(--ink); border-radius: 3px; box-shadow: var(--hard); background: var(--c); }
+.sticky::after {
+  content: ''; position: absolute; z-index: 3; top: -12px; left: 50%; width: 76px; height: 24px; margin-left: -38px;
+  background: rgba(255,255,255,.6); border: 1.5px solid rgba(20,20,20,.22); transform: rotate(-4deg);
+}
+.sticky.peach::after, .sticky.sky::after { transform: rotate(5deg); }
+.wall .sticky:hover .paper { box-shadow: 6px 6px 0 var(--ink); }
+.new-dot { border: 1.5px solid var(--ink); top: 12px; }
+.sticky .from::before { height: 2px; opacity: 1; }
+
+/* 잠금 화면 */
+.card { border: 2px solid var(--ink); border-radius: 18px; box-shadow: 6px 6px 0 var(--ink); }
+.locked .eyebrow { display: inline-block; padding: 5px 12px; border: 2px solid var(--ink); border-radius: 999px; background: var(--butter); color: var(--ink); }
+.countdown div { background: #fff; border: 2px solid var(--ink); border-radius: 12px; box-shadow: var(--hard-sm); }
+.countdown div:first-child { background: var(--primary); color: #fff; }
+.countdown div:first-child span { color: rgba(255,255,255,.85); }
+.countdown b { font-weight: 800; }
+.countdown span { color: var(--ink); }
+.locked .pile i { border: 2px solid var(--ink); box-shadow: none; }
+
+/* 보낸 쪽지 */
+.sent-foot { border-top: 2px dashed rgba(20,20,20,.25); }
+
+/* 모달 */
+.modal { background: rgba(20, 20, 20, .55); backdrop-filter: none; }
+.x { border: 2px solid var(--ink); background: #fff; color: var(--ink); }
+.x:hover { background: var(--butter); }
+.color { border: 2px solid var(--ink); box-shadow: none; }
+.color.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--ink); }
+.switch .track { border: 2px solid var(--ink); background: #fff; height: 24px; width: 42px; }
+.switch .track::after { top: 2px; left: 2px; background: var(--ink); box-shadow: none; }
+.switch input:checked + .track::after { background: #fff; }
+.zoom .meta { color: #fff; }
+
+.toast { border: 2px solid var(--ink); background: var(--butter); color: var(--ink); box-shadow: var(--hard); }
+
 @media (max-width: 860px) {
   .login { grid-template-columns: 1fr; min-height: 0; }
   .login-hero { padding: 28px 24px 32px; gap: 28px; }
@@ -358,7 +474,8 @@ main { padding: 48px clamp(16px, 3vw, 32px) 112px; max-width: 1200px; margin: 0 
   .person.sent-some .avatar { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px var(--ok); }
   .wall { columns: 2 140px; column-gap: 14px; }
   .wall .sticky { margin-bottom: 16px; }
-  .wall .sticky .paper { min-height: 150px; padding: 16px 14px 14px; }
+  .wall .sticky .paper { min-height: 150px; padding: 22px 14px 14px; }
+  .sticky::after { width: 52px; height: 16px; margin-left: -26px; top: -8px; }
   .wall .sticky .text { font-size: .86rem; line-height: 1.55; max-height: 230px; }
   .wall .sticky .from { font-size: .72rem; margin-top: 10px; }
   .countdown div { min-width: 0; flex: 1; }
