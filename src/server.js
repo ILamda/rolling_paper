@@ -125,6 +125,8 @@ function createApp({ dbFile, adminPassword } = {}) {
   const customWords = () => q('SELECT word, level FROM custom_words').all();
 
   function regionsWithTracks(onlyRegion = null) {
+    // 입장 링크 키가 비어 있는 지역이 있으면 바로 만들어 둔다
+    for (const r of q('SELECT id FROM regions WHERE join_key IS NULL OR join_key = \'\'').all()) q('UPDATE regions SET join_key = ? WHERE id = ?').run(newJoinKey(), r.id);
     const regions = q('SELECT id, name, open_at, join_key, admin_hash IS NOT NULL AS has_admin FROM regions ORDER BY sort, id').all()
       .filter((r) => onlyRegion == null || r.id === onlyRegion);
     const tracks = q('SELECT c.id, c.region_id, c.name, (SELECT COUNT(*) FROM members m WHERE m.class_id = c.id) AS count FROM classes c ORDER BY c.sort, c.id').all();
