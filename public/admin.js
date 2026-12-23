@@ -66,8 +66,9 @@
   function renderLogin() {
     const pw = h('input.code-input', { type: 'password', placeholder: '비밀번호', autocomplete: 'current-password', style: 'letter-spacing:.1em;font-size:1.1rem;padding-left:0' });
     const err = h('p.err');
-    $app.replaceChildren(h('div.login', { style: 'grid-template-columns:1fr;max-width:440px' },
+    $app.replaceChildren(h('div.admin-login',
       h('section.card.login-card',
+        h('span.admin-badge', '운영진 전용'),
         h('h2', '관리자 로그인'),
         h('p.sub', '전체 관리자 또는 지역 매니저 비밀번호를 입력하세요.'),
         h('form', {
@@ -80,7 +81,8 @@
               err.textContent = ex.message;
             }
           },
-        }, pw, h('button.btn.block', { type: 'submit' }, '로그인'), err)
+        }, pw, h('button.btn.block', { type: 'submit', style: 'margin-top:14px' }, '로그인'), err),
+        h('a.staff-link', { href: '/' }, '← 롤링페이퍼로 돌아가기')
       )
     ));
     pw.focus();
