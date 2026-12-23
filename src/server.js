@@ -666,9 +666,13 @@ function createApp({ dbFile, adminPassword } = {}) {
   const pub = path.join(__dirname, '..', 'public');
   const fontDir = path.join(path.dirname(require.resolve('pretendard/package.json')), 'dist', 'web', 'variable');
   app.use('/fonts', express.static(fontDir, { maxAge: '30d', immutable: true }));
-  app.get('/admin', (req, res) => res.sendFile(path.join(pub, 'admin.html')));
-  app.get('/j/:key', (req, res) => res.sendFile(path.join(pub, 'index.html')));
-  app.use(express.static(pub, { maxAge: '1h' }));
+  const page = (file) => (req, res) => res.set('Cache-Control', 'no-cache').sendFile(path.join(pub, file));
+  app.get('/admin', page('admin.html'));
+  app.get('/j/:key', page('index.html'));
+  // 화면 파일(html/js/css)은 매번 바뀌었는지 확인하게 해서, 업데이트하면 바로 보이도록 한다
+  app.use(express.static(pub, {
+    setHeaders: (res, file) => res.set('Cache-Control', /\.(html|js|css)$/.test(file) ? 'no-cache' : 'public, max-age=86400'),
+  }));
 
   app.use((err, req, res, next) => {
     console.error(err);
