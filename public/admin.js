@@ -63,25 +63,36 @@
   const allTracks = () => data.regions.flatMap((r) => r.tracks.map((t) => ({ ...t, regionName: r.name, regionId: r.id })));
 
   // ── 로그인 ──
-  function renderLogin() {
+  async function renderLogin() {
+    const opts = await api('GET', '/api/admin/login-options').catch(() => ({ regions: [] }));
+    const role = h('select.input.role-select', { 'aria-label': '로그인할 계정' },
+      h('option', { value: 'super' }, '전체 관리자'),
+      opts.regions.map((r) => h('option', { value: String(r.id) }, `${r.name} 운영진${r.ready ? '' : ' (비밀번호 미설정)'}`))
+    );
+    try { const last = localStorage.getItem('rp_admin_role'); if (last && [...role.options].some((o) => o.value === last)) role.value = last; } catch {}
     const pw = h('input.code-input', { type: 'password', placeholder: '비밀번호', autocomplete: 'current-password', style: 'letter-spacing:.1em;font-size:1.1rem;padding-left:0' });
     const err = h('p.err');
     $app.replaceChildren(h('div.admin-login',
       h('section.card.login-card',
         h('span.admin-badge', '운영진 전용'),
         h('h2', '관리자 로그인'),
-        h('p.sub', '전체 관리자 또는 지역 매니저 비밀번호를 입력하세요.'),
+        h('p.sub', '내 역할을 고르고 비밀번호를 입력하세요. 같은 지역 운영진은 같은 비밀번호를 함께 써요.'),
         h('form', {
           onsubmit: async (e) => {
             e.preventDefault();
+            err.textContent = '';
             try {
-              await api('POST', '/api/admin/login', { password: pw.value });
+              await api('POST', '/api/admin/login', { regionId: role.value, password: pw.value });
+              try { localStorage.setItem('rp_admin_role', role.value); } catch {}
               load();
             } catch (ex) {
               err.textContent = ex.message;
             }
           },
-        }, pw, h('button.btn.block', { type: 'submit', style: 'margin-top:14px' }, '로그인'), err),
+        },
+          h('label.field-label', '역할'), role,
+          h('label.field-label', { style: 'margin-top:14px' }, '비밀번호'), pw,
+          h('button.btn.block', { type: 'submit', style: 'margin-top:14px' }, '로그인'), err),
         h('a.staff-link', { href: '/' }, '← 롤링페이퍼로 돌아가기')
       )
     ));

@@ -90,6 +90,8 @@ HTTPS는 A의 5)처럼 nginx를 앞에 두면 됩니다.
    서비스를 오른쪽 클릭(또는 `⌘K`) → Attach Volume → Mount path에 `/data` 입력
 4. **환경 변수**: Variables 탭에서 `ADMIN_PASSWORD` 추가 (전체 관리자 비밀번호, 길게)
    `PORT`, `DB_FILE`, `COOKIE_SECURE`는 Dockerfile에 이미 들어 있어서 넣지 않아도 됩니다.
+   지역 운영진 비밀번호도 여기서 한 번에 정할 수 있어요: `MANAGER_PASSWORDS` = `대전=비번1,대구=비번2,부산=비번3`
+   (관리자 화면 로그인에서 역할을 '대전 운영진'처럼 고르고 그 지역 비밀번호를 넣으면 됩니다)
 5. **배포 확인**: Deployments 탭에서 초록색(Active)이 되면 Settings → Networking → Generate Domain 으로 임시 주소를 만들어 접속해 봅니다.
 6. **내 도메인 연결**: Settings → Networking → Custom Domain 에 `paper.alittlegarden.kr` 입력
    Railway가 알려 주는 값을 도메인 DNS 관리 화면에 넣습니다.

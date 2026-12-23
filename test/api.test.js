@@ -75,6 +75,21 @@ test('쪽지 흐름: 등록 → 로그인 → 보내기 → 공개 전 잠금 �
     const daejeon = regions.find((x) => x.name === '대전');
     assert.strictEqual((await call('PATCH', `/api/admin/regions/${busan.id}`, { password: 'busan-pw' }, admin)).status, 200);
     const mgr = (await call('POST', '/api/admin/login', { password: 'busan-pw' })).cookie;
+    // 드롭다운 방식: 역할을 고르고 로그인
+    const opts = (await call('GET', '/api/admin/login-options')).body.regions;
+    const busanOpt = opts.find((x) => x.name === '부산');
+    assert.strictEqual(busanOpt.ready, true);
+    assert.strictEqual((await call('POST', '/api/admin/login', { regionId: String(busanOpt.id), password: 'pw' })).status, 401);
+    assert.strictEqual((await call('POST', '/api/admin/login', { regionId: 'super', password: 'busan-pw' })).status, 401);
+    assert.strictEqual((await call('POST', '/api/admin/login', { regionId: String(busanOpt.id), password: 'busan-pw' })).status, 200);
+    const daeguOpt = opts.find((x) => x.name === '대구');
+    assert.strictEqual((await call('POST', '/api/admin/login', { regionId: String(daeguOpt.id), password: 'x' })).status, 401);
+    // 환경 변수로 매니저 비밀번호 넣기
+    process.env.MANAGER_PASSWORDS = '대구=daegu-pw';
+    const dmgr = await call('POST', '/api/admin/login', { regionId: String(daeguOpt.id), password: 'daegu-pw' });
+    assert.strictEqual(dmgr.status, 200);
+    assert.strictEqual((await call('GET', '/api/admin/overview', null, dmgr.cookie)).body.regions.map((x) => x.name).join(), '대구');
+    delete process.env.MANAGER_PASSWORDS;
     const ov = (await call('GET', '/api/admin/overview', null, mgr)).body;
     assert.strictEqual(ov.role, 'region');
     assert.deepStrictEqual(ov.regions.map((x) => x.name), ['부산']);

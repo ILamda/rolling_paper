@@ -368,15 +368,44 @@ function createApp({ dbFile, adminPassword } = {}) {
 
   // ── 관리자 ─────────────────────────────────────────────────
   // 전체 관리자 비밀번호 또는 지역 매니저 비밀번호로 로그인
+  // 지역 매니저 비밀번호는 관리자 화면에서 정하거나, 환경 변수 MANAGER_PASSWORDS="대전=비번1,대구=비번2,부산=비번3"으로 넣을 수 있다
+  const envManagerPw = () => Object.fromEntries(
+    String(process.env.MANAGER_PASSWORDS || '').split(',').map((x) => x.split('=').map((y) => y.trim())).filter(([k, v]) => k && v)
+  );
+  const digest = (v) => crypto.createHash('sha256').update(String(v)).digest();
+  const sameText = (a, b) => crypto.timingSafeEqual(digest(a), digest(b));
+
+  // 로그인 화면의 드롭다운: 지역 이름과 비밀번호가 정해져 있는지만 알려 준다
+  app.get('/api/admin/login-options', (req, res) => {
+    const env = envManagerPw();
+    res.json({
+      regions: q('SELECT id, name, admin_hash IS NOT NULL AS has_pw FROM regions ORDER BY sort, id').all()
+        .map((r) => ({ id: r.id, name: r.name, ready: !!r.has_pw || !!env[r.name] })),
+    });
+  });
+
   app.post('/api/admin/login', (req, res) => {
     if (limited(`admin:${req.ip}`, 10, 10 * 60e3)) return fail(res, 429, '시도가 너무 많아요. 10분 뒤에 다시 해 주세요');
     const pw = String(req.body?.password || '');
-    const digest = (v) => crypto.createHash('sha256').update(v).digest();
-    let regionId;
-    if (crypto.timingSafeEqual(digest(pw), digest(adminPw))) regionId = null;
-    else {
-      const r = pw && q('SELECT id, admin_hash FROM regions WHERE admin_hash IS NOT NULL').all().find((x) => checkPassword(pw, x.admin_hash));
-      if (!r) return fail(res, 401, '비밀번호가 틀렸어요');
+    const role = req.body?.regionId;
+    let regionId = null;
+    if (role === undefined) {
+      // 역할을 안 고른 예전 방식: 전체 관리자 → 지역 매니저 순서로 맞춰 본다
+      if (!pw || !sameText(pw, adminPw)) {
+        const env = envManagerPw();
+        const r = pw && q('SELECT id, name, admin_hash FROM regions').all()
+          .find((x) => (x.admin_hash && checkPassword(pw, x.admin_hash)) || (env[x.name] && sameText(pw, env[x.name])));
+        if (!r) return fail(res, 401, '비밀번호가 틀렸어요');
+        regionId = r.id;
+      }
+    } else if (role == null || role === '' || role === 'super') {
+      if (!pw || !sameText(pw, adminPw)) return fail(res, 401, '비밀번호가 틀렸어요');
+    } else {
+      const r = q('SELECT id, name, admin_hash FROM regions WHERE id = ?').get(Number(role));
+      if (!r) return fail(res, 400, '지역을 다시 골라 주세요');
+      const envPw = envManagerPw()[r.name];
+      const ok = pw && ((r.admin_hash && checkPassword(pw, r.admin_hash)) || (envPw && sameText(pw, envPw)));
+      if (!ok) return fail(res, 401, r.admin_hash || envPw ? '비밀번호가 틀렸어요' : `${r.name} 매니저 비밀번호가 아직 정해지지 않았어요. 전체 관리자에게 요청해 주세요`);
       regionId = r.id;
     }
     setCookie(req, res, 'rp_a', createSession({ isAdmin: true, regionId, days: 1 }), 86400);
