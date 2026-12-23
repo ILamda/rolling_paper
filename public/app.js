@@ -125,9 +125,9 @@
     $app.replaceChildren(
       h('div.login',
         h('section',
-          h('p.eyebrow', 'Digital Course · Rolling Paper'),
+          h('p.eyebrow', '디지털 과정 수료를 축하합니다'),
           h('h1', meta.title),
-          h('p.lead', meta.subtitle || '함께한 동료에게 마음을 남겨 주세요.'),
+          h('p.lead', meta.subtitle || '함께한 동료에게 마음을 남겨 주세요.', h('br'), '대전 · 대구 · 부산, 모든 트랙이 함께합니다.'),
           h('div.hero-stack', samples.map(([c, t, pos, r]) => {
             const s = sticky({ color: c, r }, h('div.text', t));
             Object.assign(s.style, pos);
@@ -136,7 +136,7 @@
         ),
         h('section.card.login-card',
           h('h2', '로그인'),
-          h('p.sub', '운영진에게 받은 6자리 코드를 입력하세요.'),
+          h('p.sub', '운영진에게 받은 6자리 접속 코드를 입력해 주세요.'),
           form,
           h('p.note-fine', '쪽지는 받은 사람만 읽을 수 있어요. 익명으로 남길 수도 있고, 수료식 행사가 모두 끝난 뒤에 공개됩니다.')
         )
@@ -225,8 +225,8 @@
       h('div.page-head',
         h('div',
           h('p.eyebrow', data.track.region_name, h('span.dot'), data.track.name, h('span.dot'), `${data.members.length}명`),
-          h('h1', '누구에게 마음을 전할까요?'),
-          h('p.desc', '동료를 선택해 쪽지를 남겨 주세요. 받은 사람만 읽을 수 있어요.')
+          h('h1', h('span.hello', `안녕하세요, ${me.me.name}님`), '함께한 동료에게 마음을 전해 보세요'),
+          h('p.desc', '이름을 누르면 쪽지를 쓸 수 있어요. 쪽지는 받은 분만 읽을 수 있습니다.')
         )
       ),
       picker,
@@ -306,7 +306,7 @@
     clearInterval(countdownTimer);
 
     if (data.locked) {
-      const cells = ['DAYS', 'HOURS', 'MIN', 'SEC'].map((l) => h('div', h('b', '00'), h('span', l)));
+      const cells = ['일', '시간', '분', '초'].map((l) => h('div', h('b', '00'), h('span', l)));
       const tick = () => {
         const left = Math.max(0, data.openAt - Date.now());
         if (!left) {
@@ -326,7 +326,7 @@
       shell('inbox',
         h('div.page-head', h('div', h('p.eyebrow', '받은 쪽지'), h('h1', `${me.me.name}님에게 도착한 쪽지`))),
         h('section.card.locked',
-          h('p.eyebrow', 'OPENS IN'),
+          h('p.eyebrow', '공개까지 남은 시간'),
           h('div.countdown', { 'aria-live': 'off' }, cells),
           h('p.when', `${openLabel(data.openAt)} 공개`),
           data.count ? pile : null,

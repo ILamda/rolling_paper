@@ -1,0 +1,17 @@
+# /etc/systemd/system/rolling-paper.service
+# 서버가 재부팅되거나 프로그램이 멈춰도 자동으로 다시 켜지게 한다.
+[Unit]
+Description=Rolling Paper (graduation)
+After=network.target
+
+[Service]
+Type=simple
+User=rollingpaper
+WorkingDirectory=/opt/rolling-paper
+EnvironmentFile=/etc/rolling-paper.env
+ExecStart=/usr/bin/npm start
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
