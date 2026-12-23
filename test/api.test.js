@@ -85,7 +85,7 @@ test('쪽지 흐름: 등록 → 로그인 → 보내기 → 공개 전 잠금 �
     const daeguOpt = opts.find((x) => x.name === '대구');
     assert.strictEqual((await call('POST', '/api/admin/login', { regionId: String(daeguOpt.id), password: 'x' })).status, 401);
     // 환경 변수로 매니저 비밀번호 넣기
-    process.env.MANAGER_PASSWORDS = '대구=daegu-pw';
+    process.env.MANAGER_PASSWORDS = '"대전 운영진: dj-pw ; 대구=daegu-pw"'.normalize('NFD');
     const dmgr = await call('POST', '/api/admin/login', { regionId: String(daeguOpt.id), password: 'daegu-pw' });
     assert.strictEqual(dmgr.status, 200);
     assert.strictEqual((await call('GET', '/api/admin/overview', null, dmgr.cookie)).body.regions.map((x) => x.name).join(), '대구');

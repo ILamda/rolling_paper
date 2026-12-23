@@ -24,6 +24,11 @@ function createApp({ dbFile, adminPassword } = {}) {
     console.log(`\n[롤링페이퍼] 전체 관리자 비밀번호가 생성되었습니다: ${adminPw}\n  (ADMIN_PASSWORD 환경변수로 바꿀 수 있어요)\n`);
   }
 
+  const logManagerEnv = () => {
+    const raw = process.env.MANAGER_PASSWORDS;
+    if (raw == null) console.log('[롤링페이퍼] MANAGER_PASSWORDS 환경 변수가 없습니다 (지역 운영진 비밀번호는 관리자 화면에서 정할 수 있어요)');
+    else console.log(`[롤링페이퍼] MANAGER_PASSWORDS에서 읽은 지역: ${Object.keys(envManagerPw()).join(', ') || '(없음 — 형식을 확인하세요: 대전=비번,대구=비번,부산=비번)'}`);
+  };
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
@@ -370,18 +375,26 @@ function createApp({ dbFile, adminPassword } = {}) {
   // ── 관리자 ─────────────────────────────────────────────────
   // 전체 관리자 비밀번호 또는 지역 매니저 비밀번호로 로그인
   // 지역 매니저 비밀번호는 관리자 화면에서 정하거나, 환경 변수 MANAGER_PASSWORDS="대전=비번1,대구=비번2,부산=비번3"으로 넣을 수 있다
+  // 따옴표·공백·줄바꿈·세미콜론, '대전:비번' 형식, 맥에서 입력한 한글(자모 분리)도 받아 준다
+  const regionKey = (name) => String(name || '').normalize('NFC').replace(/\s+/g, '').replace(/(운영진|매니저)$/, '');
   const envManagerPw = () => Object.fromEntries(
-    String(process.env.MANAGER_PASSWORDS || '').split(',').map((x) => x.split('=').map((y) => y.trim())).filter(([k, v]) => k && v)
+    String(process.env.MANAGER_PASSWORDS || '').normalize('NFC').replace(/^['"]|['"]$/g, '')
+      .split(/[,;\n]+/)
+      .map((x) => x.trim().replace(/^['"]|['"]$/g, ''))
+      .map((x) => { const i = x.search(/[=:]/); return i < 0 ? [] : [regionKey(x.slice(0, i)), x.slice(i + 1).trim()]; })
+      .filter(([k, v]) => k && v)
   );
   const digest = (v) => crypto.createHash('sha256').update(String(v)).digest();
   const sameText = (a, b) => crypto.timingSafeEqual(digest(a), digest(b));
+
+  logManagerEnv();
 
   // 로그인 화면의 드롭다운: 지역 이름과 비밀번호가 정해져 있는지만 알려 준다
   app.get('/api/admin/login-options', (req, res) => {
     const env = envManagerPw();
     res.json({
       regions: q('SELECT id, name, admin_hash IS NOT NULL AS has_pw FROM regions ORDER BY sort, id').all()
-        .map((r) => ({ id: r.id, name: r.name, ready: !!r.has_pw || !!env[r.name] })),
+        .map((r) => ({ id: r.id, name: r.name, ready: !!r.has_pw || !!env[regionKey(r.name)] })),
     });
   });
 
@@ -395,7 +408,7 @@ function createApp({ dbFile, adminPassword } = {}) {
       if (!pw || !sameText(pw, adminPw)) {
         const env = envManagerPw();
         const r = pw && q('SELECT id, name, admin_hash FROM regions').all()
-          .find((x) => (x.admin_hash && checkPassword(pw, x.admin_hash)) || (env[x.name] && sameText(pw, env[x.name])));
+          .find((x) => (x.admin_hash && checkPassword(pw, x.admin_hash)) || (env[regionKey(x.name)] && sameText(pw, env[regionKey(x.name)])));
         if (!r) return fail(res, 401, '비밀번호가 틀렸어요');
         regionId = r.id;
       }
@@ -404,7 +417,7 @@ function createApp({ dbFile, adminPassword } = {}) {
     } else {
       const r = q('SELECT id, name, admin_hash FROM regions WHERE id = ?').get(Number(role));
       if (!r) return fail(res, 400, '지역을 다시 골라 주세요');
-      const envPw = envManagerPw()[r.name];
+      const envPw = envManagerPw()[regionKey(r.name)];
       const ok = pw && ((r.admin_hash && checkPassword(pw, r.admin_hash)) || (envPw && sameText(pw, envPw)));
       if (!ok) return fail(res, 401, r.admin_hash || envPw ? '비밀번호가 틀렸어요' : `${r.name} 매니저 비밀번호가 아직 정해지지 않았어요. 전체 관리자에게 요청해 주세요`);
       regionId = r.id;
