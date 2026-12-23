@@ -92,6 +92,27 @@
   }
 
   // ── 로그인 ────────────────────────────────────────────────
+  // 로그인 화면의 흰 선 일러스트 (고정된 SVG, 사용자 데이터 없음)
+  function heroArt() {
+    const wrap = document.createElement('div');
+    wrap.className = 'hero-art';
+    wrap.setAttribute('aria-hidden', 'true');
+    wrap.innerHTML = `<svg viewBox="0 0 420 300" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M30 40 L360 22 Q372 21 373 33 L386 222 Q387 234 375 235 L48 256 Q36 257 35 245 L20 53 Q19 41 30 40Z" fill="rgba(255,255,255,.1)"/>
+      <path d="M60 78 q10-8 20 0 t20 0 t20 0 M60 100 q10-8 20 0 t20 0"/>
+      <path d="M210 66 q10-8 20 0 t20 0 t20 0 M210 88 q10-8 20 0 t20 0 t20 0 M210 110 q10-8 20 0"/>
+      <path d="M66 150 q10-8 20 0 t20 0 t20 0 M66 172 q10-8 20 0 t20 0 t20 0 M66 194 q10-8 20 0"/>
+      <path d="M178 150 c-6-14-26-8-20 8 c4 9 20 18 20 18 s16-9 20-18 c6-16-14-22-20-8z"/>
+      <path d="M318 132 l6 13 14 2 -10 10 2 14 -12-7 -12 7 2-14 -10-10 14-2z"/>
+      <path d="M244 172 L330 182 Q338 183 337 191 L330 248 L310 262 L236 253 Q228 252 229 244 L236 179 Q237 171 244 172Z" fill="rgba(255,255,255,.12)"/>
+      <path d="M310 262 L312 246 Q313 240 319 241 L330 248"/>
+      <path d="M252 202 q8-6 16 0 t16 0 M250 222 q8-6 16 0 t16 0"/>
+      <path d="M150 220 L40 296 L30 300 L34 290 L144 212 Z M144 212 L156 204 Q164 200 168 206 Q171 212 164 218 L150 228"/>
+      <path d="M138 222 L148 232"/>
+    </svg>`;
+    return wrap;
+  }
+
   function renderLogin() {
     document.title = meta.title;
     const input = h('input.code-input#code', {
@@ -120,15 +141,12 @@
     $app.replaceChildren(
       h('div.login',
         h('section.login-hero',
-          h('div.hero-top',
-            h('span.hero-mark', h('i'), h('i'), h('i')),
-            h('span', 'Digital Course · Class of 2027')
-          ),
+          h('div.hero-top', h('span.hero-pill', meta.title)),
           h('div.hero-body',
-            h('p.hero-kicker', '수료를 축하합니다'),
-            h('h1', meta.title),
+            h('h1', '고마웠던 동기에게,', h('br'), '응원 ', h('mark', '한마디')),
             h('p.lead', meta.subtitle || '함께한 동료에게 마음을 남겨 주세요.')
           ),
+          heroArt(),
           h('dl.hero-facts',
             h('div', h('dt', '수료식'), h('dd', '2027. 01. 19')),
             h('div', h('dt', '공개'), h('dd', '행사 종료 후')),

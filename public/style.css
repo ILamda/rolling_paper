@@ -12,9 +12,9 @@
   --ink: #262626;
   --ink-2: #4f4f4f;
   --ink-3: #8c8c8c;
-  --primary: #a50034;
-  --primary-hover: #8a002b;
-  --primary-soft: #fbeef2;
+  --primary: #c8102e;
+  --primary-hover: #a80d26;
+  --primary-soft: #fdecee;
   --danger: #d4402f;
   --ok: #1d8a4f;
   --warn: #b36b00;
@@ -114,31 +114,24 @@ a { color: inherit; }
    ───────────────────────────────────────────── */
 .login { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); background: #fff; }
 .login-hero {
-  position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between;
-  padding: 48px 56px; background: #17171a; color: #f2f0ed;
+  position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 32px;
+  padding: 48px 56px; color: #fff;
+  background: linear-gradient(150deg, #c20f2b 0%, #d4202f 42%, #e2473f 68%, #ef8a73 100%);
 }
-.login-hero::after {
-  /* 은은한 레드 빛 */
-  content: ''; position: absolute; right: -20%; bottom: -30%; width: 70%; aspect-ratio: 1; border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(165,0,52,.45), transparent); pointer-events: none;
-}
-.hero-top { display: flex; align-items: center; gap: 12px; font-size: .78rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: #a3a09b; }
-.hero-mark { position: relative; width: 26px; height: 26px; }
-.hero-mark i { position: absolute; width: 16px; height: 16px; border-radius: 3px; }
-.hero-mark i:nth-child(1) { left: 0; top: 0; background: #f2f0ed; }
-.hero-mark i:nth-child(2) { left: 10px; top: 5px; background: #8f8b86; mix-blend-mode: screen; }
-.hero-mark i:nth-child(3) { left: 5px; top: 10px; background: var(--primary); }
-.hero-body { position: relative; z-index: 1; max-width: 520px; }
-.hero-kicker { display: flex; align-items: center; gap: 12px; margin: 0 0 20px; font-size: .9rem; font-weight: 600; color: #e05a7e; }
-.hero-kicker::before { content: ''; width: 28px; height: 2px; background: currentColor; }
-.login h1 { font-size: clamp(2.4rem, 4.8vw, 3.8rem); line-height: 1.12; letter-spacing: -0.04em; margin: 0 0 20px; font-weight: 700; color: #fff; }
-.login .lead { font-size: 1.08rem; color: #b7b3ad; line-height: 1.65; margin: 0; }
-.hero-facts { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; margin: 0; border-top: 1px solid rgba(255,255,255,.14); }
+.hero-top { display: flex; align-items: center; }
+.hero-pill { padding: 8px 18px; border-radius: 999px; background: rgba(255,255,255,.18); font-size: .9rem; font-weight: 600; }
+.hero-body { position: relative; z-index: 1; margin-top: auto; }
+.login h1 { font-size: clamp(2.4rem, 4.4vw, 3.6rem); line-height: 1.22; letter-spacing: -0.035em; margin: 0 0 20px; font-weight: 800; color: #fff; }
+.login h1 mark { display: inline-block; padding: 0 .18em; border-radius: 12px; background: #fff; color: #c8102e; line-height: 1.15; }
+.login .lead { font-size: 1.1rem; color: rgba(255,255,255,.88); line-height: 1.65; margin: 0; }
+.hero-art { position: relative; z-index: 1; width: min(400px, 80%); margin-bottom: auto; opacity: .95; }
+.hero-art svg { display: block; width: 100%; height: auto; }
+.hero-facts { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(3, 1fr); margin: 0; border-top: 1px solid rgba(255,255,255,.35); }
 .hero-facts div { padding: 18px 16px 0 0; }
-.hero-facts div + div { padding-left: 16px; border-left: 1px solid rgba(255,255,255,.14); }
-.hero-facts dt { font-size: .74rem; color: #8f8b86; margin-bottom: 4px; }
-.hero-facts dd { margin: 0; font-size: .98rem; font-weight: 600; color: #f2f0ed; font-variant-numeric: tabular-nums; }
-.login-panel { display: flex; align-items: center; justify-content: center; padding: 48px 32px; }
+.hero-facts div + div { padding-left: 16px; border-left: 1px solid rgba(255,255,255,.35); }
+.hero-facts dt { font-size: .76rem; color: rgba(255,255,255,.75); margin-bottom: 4px; }
+.hero-facts dd { margin: 0; font-size: 1rem; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; }
+.login-panel { background: #fff; display: flex; align-items: center; justify-content: center; padding: 48px 32px; }
 .login-form { width: 100%; max-width: 380px; }
 .login-form h2 { font-size: 1.6rem; margin: 0 0 8px; letter-spacing: -0.03em; }
 .login-form p.sub { color: var(--ink-3); font-size: .93rem; margin: 0 0 32px; }
@@ -157,7 +150,7 @@ a { color: inherit; }
   border: 1px solid var(--line-strong); border-radius: 16px; background: #faf8f6; outline: none; transition: border-color .15s, box-shadow .15s;
 }
 .code-input::placeholder { color: #c9c7c0; }
-.code-input:focus { border-color: var(--ink); box-shadow: 0 0 0 4px rgba(23,23,26,.06); background: #fff; }
+.code-input:focus { border-color: var(--primary); box-shadow: 0 0 0 4px rgba(200,16,46,.1); background: #fff; }
 .err { color: var(--danger); font-size: .88rem; min-height: 1.3em; margin: 12px 0 0; }
 
 /* ─────────────────────────────────────────────
@@ -221,7 +214,7 @@ main { padding: 48px clamp(16px, 3vw, 32px) 112px; max-width: 1200px; margin: 0 
   border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
   box-shadow: var(--shadow-sm); transition: transform .15s, box-shadow .15s, border-color .15s;
 }
-.person:hover:not(:disabled) { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: rgba(165,0,52,.35); }
+.person:hover:not(:disabled) { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: rgba(200,16,46,.35); }
 .person:disabled { cursor: default; background: #faf9f6; }
 .avatar {
   flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
@@ -343,7 +336,8 @@ main { padding: 48px clamp(16px, 3vw, 32px) 112px; max-width: 1200px; margin: 0 
 
 @media (max-width: 860px) {
   .login { grid-template-columns: 1fr; min-height: 0; }
-  .login-hero { padding: 28px 24px 32px; gap: 40px; }
+  .login-hero { padding: 28px 24px 32px; gap: 28px; }
+  .hero-art { display: none; }
   .login h1 { font-size: 2.2rem; }
   .login .lead { font-size: 1rem; }
   .hero-facts dd { font-size: .88rem; }
