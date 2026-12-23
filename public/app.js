@@ -113,6 +113,9 @@
     return wrap;
   }
 
+  // replaceChildren은 null을 글자 'null'로 넣어 버리므로 빈 값은 걸러 낸다
+  const fill = (el, ...kids) => el.replaceChildren(...kids.flat().filter((k) => k != null && k !== false));
+
   // 지역 입장 링크(/j/키)로 들어왔으면 키를 기억해 둔다. 로그아웃 뒤에도 같은 화면으로 돌아오게.
   function joinKey() {
     const m = location.pathname.match(/^\/j\/([a-z0-9]+)/i);
@@ -136,9 +139,9 @@
           ),
           heroArt(),
           h('dl.hero-facts',
-            h('div', h('dt', '수료식'), h('dd', '2027. 01. 19')),
             h('div', h('dt', '공개'), h('dd', '행사 종료 후')),
-            h('div', h('dt', '쪽지'), h('dd', '받은 사람만'))
+            h('div', h('dt', '쪽지'), h('dd', '받은 사람만')),
+            h('div', h('dt', '익명'), h('dd', '남길 수 있어요'))
           )
         ),
         h('section.login-panel', panel)
@@ -170,7 +173,7 @@
         }
       },
     }, h('label.field-label', { htmlFor: 'code' }, '접속 코드'), input, btn, err);
-    panel.replaceChildren(
+    fill(panel, 
       fromJoin ? h('button.link.back', { type: 'button', onclick: () => renderJoin(panel, joinKey()) }, '← 이름으로 들어가기') : null,
       h('h2', '로그인'),
       h('p.sub', fromJoin ? '운영진에게 받은 접속 코드가 있다면 입력해 주세요.' : '단톡방에 공유된 지역 입장 링크로 들어와 주세요. 접속 코드를 받았다면 아래에 입력하면 돼요.'),
@@ -184,13 +187,13 @@
 
   // 지역 입장: 트랙 → 이름 고르기
   async function renderJoin(panel, key) {
-    panel.replaceChildren(h('p.sub', '불러오는 중…'));
+    fill(panel, h('p.sub', '불러오는 중…'));
     let data;
     try {
       data = await api('GET', `/api/join/${encodeURIComponent(key)}`);
     } catch (ex) {
       if (ex.status === 404) { try { localStorage.removeItem('rp_join'); } catch {} }
-      panel.replaceChildren(h('h2', '입장 링크 확인'), h('p.sub', ex.message), h('button.btn.secondary.block', { onclick: () => renderCodeLogin(panel, false) }, '접속 코드로 들어가기'));
+      fill(panel, h('h2', '입장 링크 확인'), h('p.sub', ex.message), h('button.btn.secondary.block', { onclick: () => renderCodeLogin(panel, false) }, '접속 코드로 들어가기'));
       return;
     }
     let trackId = data.tracks[0]?.id;
@@ -212,7 +215,7 @@
       }, h('b', m.name), m.track ? h('span', m.track) : null)) : [h('p.sub', '찾는 이름이 없어요')]));
     };
     search.addEventListener('input', draw);
-    panel.replaceChildren(
+    fill(panel, 
       h('span.join-region', data.region.name),
       h('h2', '내 이름을 찾아 주세요'),
       h('p.sub', '트랙을 고르고 내 이름을 누르세요.'),
@@ -255,7 +258,7 @@
       first ? h('label.field-label.mt', 'PIN 한 번 더') : null, pin2,
       btn, err
     );
-    panel.replaceChildren(
+    fill(panel, 
       h('button.link.back', { type: 'button', onclick: () => renderJoin(panel, key) }, '← 다른 이름 고르기'),
       h('span.join-region', data.region.name),
       h('h2', `${member.name}님`),
