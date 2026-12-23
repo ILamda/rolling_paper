@@ -1,5 +1,6 @@
 'use strict';
 const path = require('node:path');
+const fs = require('node:fs');
 const crypto = require('node:crypto');
 const express = require('express');
 const QRCode = require('qrcode');
@@ -697,8 +698,15 @@ function createApp({ dbFile, adminPassword } = {}) {
   const pub = path.join(__dirname, '..', 'public');
   const fontDir = path.join(path.dirname(require.resolve('pretendard/package.json')), 'dist', 'web', 'variable');
   app.use('/fonts', express.static(fontDir, { maxAge: '30d', immutable: true }));
-  const page = (file) => (req, res) => res.set('Cache-Control', 'no-cache').sendFile(path.join(pub, file));
-  app.get('/admin', page('admin.html'));
+  // 배포할 때마다 css/js 주소 뒤에 버전을 붙여서, 사파리처럼 캐시를 오래 쥐고 있는 브라우저도 새 파일을 받게 한다
+  const version = (process.env.RAILWAY_GIT_COMMIT_SHA || String(Date.now())).slice(0, 12);
+  const pages = {};
+  for (const f of ['index.html', 'admin.html']) {
+    pages[f] = fs.readFileSync(path.join(pub, f), 'utf8').replace(/(href|src)="(\/(?:style\.css|app\.js|admin\.js))"/g, `$1="$2?v=${version}"`);
+  }
+  const page = (file) => (req, res) => res.set('Cache-Control', 'no-cache, no-store, must-revalidate').type('html').send(pages[file]);
+  app.get(['/', '/index.html'], page('index.html'));
+  app.get(['/admin', '/admin.html'], page('admin.html'));
   app.get('/j/:key', page('index.html'));
   // 화면 파일(html/js/css)은 매번 바뀌었는지 확인하게 해서, 업데이트하면 바로 보이도록 한다
   app.use(express.static(pub, {
