@@ -14,9 +14,13 @@ test('쪽지 흐름: 등록 → 로그인 → 보내기 → 공개 전 잠금 �
   try {
     const admin = (await call('POST', '/api/admin/login', { password: 'pw' })).cookie;
     assert.ok(admin.startsWith('rp_a='));
-    let r = await call('POST', '/api/admin/members', { text: '대전, 1트랙, 가나\n대전 1트랙 다라\n대전 2트랙 사아\n부산\t3트랙\t마바\n서울 1트랙 없음' }, admin);
+    let r = await call('POST', '/api/admin/members', { text: '대전, 디지털마케팅, 가나\n대전 디지털 마케팅 다라\n대전 AX 워크플로우 사아\n부산\tAX워크플로우\t마바\n서울 디지털마케팅 없음' }, admin);
     assert.strictEqual(r.body.added, 4);
     assert.strictEqual(r.body.errors.length, 1);
+    // 트랙 이름이 지역마다 실제 과정명으로 만들어진다
+    const trackNames = db.prepare('SELECT r.name AS region, c.name FROM classes c JOIN regions r ON r.id = c.region_id ORDER BY r.sort, c.sort').all()
+      .map((x) => `${x.region} ${x.name}`);
+    assert.deepStrictEqual(trackNames, ['대전 디지털마케팅', '대전 AX 워크플로우', '대구 AX 워크플로우', '대구 스마트 팩토리', '부산 스마트 팩토리', '부산 디지털마케팅', '부산 AX 워크플로우']);
     const codes = Object.fromEntries(db.prepare('SELECT name, code, id FROM members').all().map((m) => [m.name, m]));
 
     // 등록 안 된 사람은 못 들어온다
@@ -97,4 +101,22 @@ test('쪽지 흐름: 등록 → 로그인 → 보내기 → 공개 전 잠금 �
   } finally {
     server.close();
   }
+});
+
+test('예전 기본 이름(1트랙...)으로 만든 DB는 실제 트랙 이름으로 바뀐다', () => {
+  const { DatabaseSync } = require('node:sqlite');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rp-')), 'old.db');
+  const old = new DatabaseSync(file);
+  old.exec(`CREATE TABLE regions (id INTEGER PRIMARY KEY, name TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0, admin_hash TEXT, open_at INTEGER);
+    CREATE TABLE classes (id INTEGER PRIMARY KEY, region_id INTEGER NOT NULL, name TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0);
+    INSERT INTO regions (id, name, sort) VALUES (1, '대전', 1), (2, '대구', 2), (3, '부산', 3);
+    INSERT INTO classes (region_id, name, sort) VALUES (1, '1트랙', 1), (1, '직접 바꾼 이름', 2), (2, '1트랙', 1), (2, '2트랙', 2), (3, '1트랙', 1), (3, '2트랙', 2), (3, '3트랙', 3);`);
+  old.close();
+  const { openDb } = require('../src/db');
+  const db = openDb(file);
+  const names = db.prepare('SELECT name FROM classes ORDER BY region_id, sort').all().map((x) => x.name);
+  assert.deepStrictEqual(names, ['디지털마케팅', '직접 바꾼 이름', 'AX 워크플로우', '스마트 팩토리', '스마트 팩토리', '디지털마케팅', 'AX 워크플로우']);
 });

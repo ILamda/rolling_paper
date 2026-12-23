@@ -167,7 +167,7 @@
   // ── 명단 ──
   function renderRoster() {
     const total = allTracks().reduce((s, t) => s + t.members.length, 0);
-    const bulk = h('textarea', { placeholder: '한 줄에 한 명씩: 지역, 트랙, 이름\n예)\n대전, 1트랙, 김민준\n부산 3트랙 이서연\n(엑셀에서 세 칸을 복사해 붙여 넣어도 돼요)' });
+    const bulk = h('textarea', { placeholder: '한 줄에 한 명씩: 지역, 트랙, 이름\n예)\n대전, 디지털마케팅, 김민준\n부산 AX 워크플로우 이서연\n(엑셀에서 세 칸을 복사해 붙여 넣어도 돼요. 트랙 이름의 띄어쓰기는 달라도 괜찮아요)' });
 
     const regionBlocks = data.regions.map((r) => h('div.region-block',
       h('div.region-head',

@@ -4,11 +4,11 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 
-// 기본 구성: 대전 2트랙, 대구 2트랙, 부산 3트랙 (관리자 화면에서 바꿀 수 있다)
+// 기본 구성 (관리자 화면에서 바꿀 수 있다)
 const DEFAULT_REGIONS = [
-  ['대전', 2],
-  ['대구', 2],
-  ['부산', 3],
+  ['대전', ['디지털마케팅', 'AX 워크플로우']],
+  ['대구', ['AX 워크플로우', '스마트 팩토리']],
+  ['부산', ['스마트 팩토리', '디지털마케팅', 'AX 워크플로우']],
 ];
 // 헷갈리는 문자(0/O, 1/I/L)를 뺀 접속 코드용 문자
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -85,8 +85,24 @@ function migrate(db) {
     const insT = db.prepare('INSERT INTO classes (region_id, name, sort) VALUES (?, ?, ?)');
     DEFAULT_REGIONS.forEach(([name, tracks], i) => {
       const rid = Number(insR.run(name, i + 1).lastInsertRowid);
-      for (let t = 1; t <= tracks; t++) insT.run(rid, `${t}트랙`, t);
+      tracks.forEach((t, j) => insT.run(rid, t, j + 1));
     });
+  }
+
+  // 예전 기본 이름("1트랙", "2트랙"...)으로 만들어진 DB는 한 번만 실제 트랙 이름으로 바꾼다.
+  // 관리자가 이미 이름을 바꾼 트랙은 건드리지 않는다.
+  const done = db.prepare("SELECT 1 FROM settings WHERE key = 'track_names_v1'").get();
+  if (!done) {
+    const upd = db.prepare('UPDATE classes SET name = ? WHERE id = ?');
+    for (const [region, names] of DEFAULT_REGIONS) {
+      const r = db.prepare('SELECT id FROM regions WHERE name = ?').get(region);
+      if (!r) continue;
+      const tracks = db.prepare('SELECT id, name FROM classes WHERE region_id = ? ORDER BY sort, id').all(r.id);
+      tracks.forEach((t, j) => {
+        if (names[j] && t.name === `${j + 1}트랙`) upd.run(names[j], t.id);
+      });
+    }
+    db.prepare("INSERT INTO settings (key, value) VALUES ('track_names_v1', '1')").run();
   }
 }
 

@@ -466,11 +466,22 @@ function createApp({ dbFile, adminPassword } = {}) {
         for (const nm of line.split(/[,\t]/).map((x) => x.trim()).filter(Boolean)) rows.push([fixed, nm.slice(0, 30)]);
         continue;
       }
-      const parts = line.includes(',') || line.includes('\t') ? line.split(/\s*[,\t]\s*/) : line.split(/\s+/);
-      const [region, track, ...rest] = parts;
-      const name = rest.join(' ').trim();
-      const t = name && tracks.find((x) => norm(x.region) === norm(region) && (norm(x.name) === norm(track) || norm(x.name) === `${norm(track)}트랙`));
-      if (!t) errors.push(line);
+      let t = null;
+      let name = '';
+      const sameTrack = (x, track) => norm(x.name) === norm(track) || norm(x.name) === `${norm(track)}트랙`;
+      if (line.includes(',') || line.includes('\t')) {
+        const [region, track, ...rest] = line.split(/\s*[,\t]\s*/);
+        name = rest.join(' ').trim();
+        t = tracks.find((x) => norm(x.region) === norm(region) && sameTrack(x, track));
+      } else {
+        // "대전 AX 워크플로우 홍길동"처럼 트랙 이름에 띄어쓰기가 있어도 앞에서부터 맞춰 본다
+        const [region, ...words] = line.split(/\s+/);
+        for (let k = 1; k < words.length && !t; k++) {
+          const cand = tracks.find((x) => norm(x.region) === norm(region) && sameTrack(x, words.slice(0, k).join('')));
+          if (cand) (t = cand), (name = words.slice(k).join(' '));
+        }
+      }
+      if (!t || !name) errors.push(line);
       else rows.push([t.id, name.slice(0, 30)]);
     }
     if (!rows.length) {
