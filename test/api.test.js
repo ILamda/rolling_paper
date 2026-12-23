@@ -126,3 +126,69 @@ test('예전 기본 이름(1트랙...)으로 만든 DB는 실제 트랙 이름�
   const names = db.prepare('SELECT name FROM classes ORDER BY region_id, sort').all().map((x) => x.name);
   assert.deepStrictEqual(names, ['디지털마케팅', '직접 바꾼 이름', '운영진', 'AX 워크플로우', '스마트 팩토리', '운영진', '스마트 팩토리', '디지털마케팅', 'AX 워크플로우', '운영진']);
 });
+
+test('지역 입장 링크: 이름 고르기 + 처음에 PIN 정하기 + 지역 분리', async () => {
+  const { app, db } = createApp({ dbFile: ':memory:', adminPassword: 'pw' });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = async (method, url, body, cookie) => {
+    const r = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'rolling-paper', cookie: cookie || '' }, body: body && JSON.stringify(body) });
+    return { status: r.status, body: await r.json().catch(() => null), cookie: (r.headers.get('set-cookie') || '').split(';')[0] };
+  };
+  try {
+    const admin = (await call('POST', '/api/admin/login', { password: 'pw' })).cookie;
+    await call('POST', '/api/admin/members', { text: '대전, 디지털마케팅, 가나\n대전, AX 워크플로우, 다라\n부산, 스마트 팩토리, 마바' }, admin);
+    const key = (name) => db.prepare('SELECT join_key FROM regions WHERE name = ?').get(name).join_key;
+    const id = (name) => db.prepare('SELECT id FROM members WHERE name = ?').get(name).id;
+
+    // 틀린 링크
+    assert.strictEqual((await call('GET', '/api/join/nope')).status, 404);
+    // 대전 링크에는 대전 사람만 보인다
+    const dj = (await call('GET', `/api/join/${key('대전')}`)).body;
+    assert.strictEqual(dj.region.name, '대전');
+    const names = dj.tracks.flatMap((t) => t.members.map((m) => m.name));
+    assert.deepStrictEqual(names.sort(), ['가나', '다라']);
+    assert.ok(!JSON.stringify(dj).includes('code'));
+    // 다른 지역 사람으로는 로그인할 수 없다
+    assert.strictEqual((await call('POST', `/api/join/${key('대전')}/login`, { memberId: id('마바'), pin: '1234' })).status, 404);
+
+    // 처음: PIN 정하고 입장
+    let r = await call('POST', `/api/join/${key('대전')}/login`, { memberId: id('가나'), pin: '12a4' });
+    assert.strictEqual(r.status, 400);
+    r = await call('POST', `/api/join/${key('대전')}/login`, { memberId: id('가나'), pin: '1234' });
+    assert.strictEqual(r.body.firstTime, true);
+    assert.ok(r.cookie.startsWith('rp_s='));
+    assert.strictEqual((await call('GET', '/api/me', null, r.cookie)).body.me.name, '가나');
+    // PIN은 해시로만 저장된다
+    assert.ok(!db.prepare('SELECT pin_hash FROM members WHERE id = ?').get(id('가나')).pin_hash.includes('1234'));
+    // 다음부터는 같은 PIN이어야 한다
+    assert.strictEqual((await call('POST', `/api/join/${key('대전')}/login`, { memberId: id('가나'), pin: '9999' })).status, 401);
+    r = await call('POST', `/api/join/${key('대전')}/login`, { memberId: id('가나'), pin: '1234' });
+    assert.strictEqual(r.body.firstTime, false);
+    // 5번 넘게 틀리면 잠깐 막힌다
+    for (let i = 0; i < 4; i++) await call('POST', `/api/join/${key('대전')}/login`, { memberId: id('가나'), pin: '0000' });
+    assert.strictEqual((await call('POST', `/api/join/${key('대전')}/login`, { memberId: id('가나'), pin: '1234' })).status, 429);
+
+    // 관리자가 PIN 초기화 → 다시 새로 정할 수 있고, 기존 세션은 끊긴다
+    const old = r.cookie;
+    await call('POST', `/api/admin/members/${id('가나')}/reset-pin`, {}, admin);
+    assert.strictEqual((await call('GET', '/api/me', null, old)).status, 401);
+    assert.strictEqual((await call('GET', `/api/join/${key('대전')}`)).body.tracks.flatMap((t) => t.members).find((m) => m.name === '가나').hasPin, false);
+
+    // 링크 새로 만들기 → 예전 링크는 못 쓴다
+    const oldKey = key('부산');
+    await call('POST', `/api/admin/regions/${db.prepare("SELECT id FROM regions WHERE name='부산'").get().id}/join-key`, {}, admin);
+    assert.strictEqual((await call('GET', `/api/join/${oldKey}`)).status, 404);
+    assert.strictEqual((await call('GET', `/api/join/${key('부산')}`)).status, 200);
+
+    // QR은 관리자만
+    const regionId = db.prepare("SELECT id FROM regions WHERE name='대전'").get().id;
+    assert.strictEqual((await fetch(`${base}/api/admin/regions/${regionId}/qr.svg`)).status, 401);
+    const qr = await fetch(`${base}/api/admin/regions/${regionId}/qr.svg`, { headers: { cookie: admin } });
+    assert.ok((await qr.text()).startsWith('<svg'));
+    // 입장 페이지 주소는 앱 화면을 돌려준다
+    assert.strictEqual((await fetch(`${base}/j/${key('대전')}`)).status, 200);
+  } finally {
+    server.close();
+  }
+});

@@ -107,6 +107,14 @@ function migrate(db) {
     db.prepare("INSERT INTO settings (key, value) VALUES ('track_names_v1', '1')").run();
   }
 
+  // 이름 + PIN 로그인용 칼럼 / 지역 입장 링크 키
+  const cols = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
+  if (!cols('members').includes('pin_hash')) db.exec('ALTER TABLE members ADD COLUMN pin_hash TEXT; ALTER TABLE members ADD COLUMN pin_set_at INTEGER;');
+  if (!cols('regions').includes('join_key')) db.exec('ALTER TABLE regions ADD COLUMN join_key TEXT');
+  for (const r of db.prepare('SELECT id FROM regions WHERE join_key IS NULL').all()) {
+    db.prepare('UPDATE regions SET join_key = ? WHERE id = ?').run(newJoinKey(), r.id);
+  }
+
   // 지역마다 '운영진' 칸을 한 번만 만든다 (매니저도 쪽지를 받을 수 있게). 관리자가 지우면 다시 만들지 않는다.
   if (!db.prepare("SELECT 1 FROM settings WHERE key = 'staff_track_v1'").get()) {
     for (const r of db.prepare('SELECT id FROM regions').all()) {
@@ -115,6 +123,13 @@ function migrate(db) {
     }
     db.prepare("INSERT INTO settings (key, value) VALUES ('staff_track_v1', '1')").run();
   }
+}
+
+// 지역 입장 링크용 키 (추측하기 어렵게 10자)
+function newJoinKey() {
+  let k = '';
+  for (const b of crypto.randomBytes(10)) k += CODE_ALPHABET[b % CODE_ALPHABET.length];
+  return k.toLowerCase();
 }
 
 function now() {
@@ -168,4 +183,4 @@ function tx(db, fn) {
 }
 
 module.exports = {
-  STAFF_TRACK, openDb, newCode, hashPassword, checkPassword, getSetting, setSetting, tx, now, CODE_ALPHABET };
+  STAFF_TRACK, newJoinKey, openDb, newCode, hashPassword, checkPassword, getSetting, setSetting, tx, now, CODE_ALPHABET };

@@ -2,7 +2,8 @@
 const path = require('node:path');
 const crypto = require('node:crypto');
 const express = require('express');
-const { openDb, newCode, hashPassword, checkPassword, getSetting, setSetting, tx, now } = require('./db');
+const QRCode = require('qrcode');
+const { newJoinKey, openDb, newCode, hashPassword, checkPassword, getSetting, setSetting, tx, now } = require('./db');
 const { moderate, MAX_LEN } = require('./filter');
 
 const COLORS = ['butter', 'peach', 'rose', 'lilac', 'sky', 'sage'];
@@ -124,7 +125,7 @@ function createApp({ dbFile, adminPassword } = {}) {
   const customWords = () => q('SELECT word, level FROM custom_words').all();
 
   function regionsWithTracks(onlyRegion = null) {
-    const regions = q('SELECT id, name, open_at, admin_hash IS NOT NULL AS has_admin FROM regions ORDER BY sort, id').all()
+    const regions = q('SELECT id, name, open_at, join_key, admin_hash IS NOT NULL AS has_admin FROM regions ORDER BY sort, id').all()
       .filter((r) => onlyRegion == null || r.id === onlyRegion);
     const tracks = q('SELECT c.id, c.region_id, c.name, (SELECT COUNT(*) FROM members m WHERE m.class_id = c.id) AS count FROM classes c ORDER BY c.sort, c.id').all();
     return regions.map((r) => ({ ...r, has_admin: !!r.has_admin, tracks: tracks.filter((t) => t.region_id === r.id) }));
@@ -150,6 +151,49 @@ function createApp({ dbFile, adminPassword } = {}) {
     q('UPDATE members SET last_login_at = ? WHERE id = ?').run(now(), m.id);
     setCookie(req, res, 'rp_s', createSession({ memberId: m.id }), SESSION_DAYS * 86400);
     res.json({ ok: true });
+  });
+
+  // ── 지역 입장 링크: 이름 고르기 + PIN ─────────────────────────
+  const regionByKey = (key) => q('SELECT id, name FROM regions WHERE join_key = ?').get(String(key || '').toLowerCase());
+  const validPin = (p) => /^\d{4}$/.test(p);
+
+  app.get('/api/join/:key', (req, res) => {
+    if (limited(`joinv:${req.ip}`, 60, 10 * 60e3)) return fail(res, 429, '시도가 너무 많아요. 잠시 뒤에 다시 해 주세요');
+    const r = regionByKey(req.params.key);
+    if (!r) return fail(res, 404, '입장 링크가 맞지 않아요. 운영진에게 새 링크를 받아 주세요');
+    const tracks = q('SELECT id, name FROM classes WHERE region_id = ? ORDER BY sort, id').all(r.id);
+    const members = q(`SELECT m.id, m.name, m.class_id, m.pin_hash IS NOT NULL AS has_pin FROM members m
+                         JOIN classes c ON c.id = m.class_id WHERE c.region_id = ? ORDER BY m.name COLLATE NOCASE, m.id`).all(r.id);
+    res.json({
+      region: r,
+      tracks: tracks
+        .map((t) => ({ ...t, members: members.filter((m) => m.class_id === t.id).map((m) => ({ id: m.id, name: m.name, hasPin: !!m.has_pin })) }))
+        .filter((t) => t.members.length),
+    });
+  });
+
+  app.post('/api/join/:key/login', (req, res) => {
+    if (limited(`pin:${req.ip}`, 30, 10 * 60e3)) return fail(res, 429, '시도가 너무 많아요. 10분 뒤에 다시 해 주세요');
+    const r = regionByKey(req.params.key);
+    if (!r) return fail(res, 404, '입장 링크가 맞지 않아요');
+    const id = Number(req.body?.memberId);
+    const pin = String(req.body?.pin || '');
+    const m = q('SELECT m.id, m.pin_hash FROM members m JOIN classes c ON c.id = m.class_id WHERE m.id = ? AND c.region_id = ?').get(id, r.id);
+    if (!m) return fail(res, 404, '이름을 다시 골라 주세요');
+    if (!validPin(pin)) return fail(res, 400, '숫자 4자리를 입력해 주세요');
+    let firstTime = false;
+    if (!m.pin_hash) {
+      // 처음 들어오는 사람: 이 PIN을 본인 것으로 정한다 (동시에 두 사람이 정하면 먼저 저장된 쪽만 인정)
+      firstTime = q('UPDATE members SET pin_hash = ?, pin_set_at = ? WHERE id = ? AND pin_hash IS NULL').run(hashPassword(pin), now(), m.id).changes === 1;
+      if (!firstTime) return fail(res, 409, '방금 다른 곳에서 PIN이 정해졌어요. 다시 시도해 주세요');
+    } else {
+      // 한 사람당 10분에 5번까지만 틀릴 수 있다
+      if (limited(`pinm:${m.id}`, 5, 10 * 60e3)) return fail(res, 429, 'PIN을 여러 번 틀렸어요. 10분 뒤에 다시 해 주세요');
+      if (!checkPassword(pin, m.pin_hash)) return fail(res, 401, 'PIN이 맞지 않아요');
+    }
+    q('UPDATE members SET last_login_at = ? WHERE id = ?').run(now(), m.id);
+    setCookie(req, res, 'rp_s', createSession({ memberId: m.id }), SESSION_DAYS * 86400);
+    res.json({ ok: true, firstTime });
   });
 
   app.post('/api/logout', (req, res) => {
@@ -355,7 +399,7 @@ function createApp({ dbFile, adminPassword } = {}) {
   app.get('/api/admin/overview', (req, res) => {
     const regions = regionsWithTracks(req.adminRegion);
     const members = q(
-      `SELECT m.id, m.class_id, m.name, m.code, m.last_login_at,
+      `SELECT m.id, m.class_id, m.name, m.code, m.last_login_at, m.pin_set_at,
               (SELECT COUNT(*) FROM notes n WHERE n.recipient_id = m.id AND n.status = 'approved') AS received,
               (SELECT COUNT(*) FROM notes n WHERE n.sender_id = m.id) AS sent
          FROM members m ORDER BY m.name COLLATE NOCASE, m.id`
@@ -384,7 +428,7 @@ function createApp({ dbFile, adminPassword } = {}) {
     const name = String(req.body?.name || '').trim().slice(0, 30);
     if (!name) return fail(res, 400, '지역 이름을 입력해 주세요');
     const sort = q('SELECT COALESCE(MAX(sort), 0) + 1 AS s FROM regions').get().s;
-    q('INSERT INTO regions (name, sort) VALUES (?, ?)').run(name, sort);
+    q('INSERT INTO regions (name, sort, join_key) VALUES (?, ?, ?)').run(name, sort, newJoinKey());
     res.json({ ok: true });
   });
 
@@ -506,6 +550,32 @@ function createApp({ dbFile, adminPassword } = {}) {
     res.json({ ok: true });
   });
 
+  app.post('/api/admin/members/:id/reset-pin', (req, res) => {
+    const id = Number(req.params.id);
+    const rid = memberRegion(id);
+    if (rid == null || !inScope(req, rid)) return fail(res, 404, '수강생을 찾을 수 없어요');
+    q('UPDATE members SET pin_hash = NULL, pin_set_at = NULL WHERE id = ?').run(id);
+    q('DELETE FROM sessions WHERE member_id = ?').run(id);
+    res.json({ ok: true });
+  });
+
+  // 지역 입장 링크 새로 만들기 (예전 링크는 바로 못 쓰게 된다)
+  app.post('/api/admin/regions/:id/join-key', (req, res) => {
+    const id = Number(req.params.id);
+    if (!q('SELECT 1 FROM regions WHERE id = ?').get(id) || !inScope(req, id)) return fail(res, 404, '지역을 찾을 수 없어요');
+    q('UPDATE regions SET join_key = ? WHERE id = ?').run(newJoinKey(), id);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/admin/regions/:id/qr.svg', async (req, res) => {
+    const id = Number(req.params.id);
+    const r = q('SELECT join_key FROM regions WHERE id = ?').get(id);
+    if (!r || !inScope(req, id)) return fail(res, 404, '지역을 찾을 수 없어요');
+    const url = `${req.protocol}://${req.get('host')}/j/${r.join_key}`;
+    res.set('Content-Type', 'image/svg+xml');
+    res.send(await QRCode.toString(url, { type: 'svg', margin: 1, color: { dark: '#141414', light: '#ffffff' } }));
+  });
+
   app.post('/api/admin/members/:id/reset-code', (req, res) => {
     const id = Number(req.params.id);
     const rid = memberRegion(id);
@@ -597,6 +667,7 @@ function createApp({ dbFile, adminPassword } = {}) {
   const fontDir = path.join(path.dirname(require.resolve('pretendard/package.json')), 'dist', 'web', 'variable');
   app.use('/fonts', express.static(fontDir, { maxAge: '30d', immutable: true }));
   app.get('/admin', (req, res) => res.sendFile(path.join(pub, 'admin.html')));
+  app.get('/j/:key', (req, res) => res.sendFile(path.join(pub, 'index.html')));
   app.use(express.static(pub, { maxAge: '1h' }));
 
   app.use((err, req, res, next) => {

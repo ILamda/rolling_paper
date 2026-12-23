@@ -113,8 +113,44 @@
     return wrap;
   }
 
+  // 지역 입장 링크(/j/키)로 들어왔으면 키를 기억해 둔다. 로그아웃 뒤에도 같은 화면으로 돌아오게.
+  function joinKey() {
+    const m = location.pathname.match(/^\/j\/([a-z0-9]+)/i);
+    if (m) {
+      try { localStorage.setItem('rp_join', m[1].toLowerCase()); } catch {}
+      return m[1].toLowerCase();
+    }
+    try { return localStorage.getItem('rp_join'); } catch { return null; }
+  }
+
   function renderLogin() {
     document.title = meta.title;
+    const panel = h('div.login-form');
+    $app.replaceChildren(
+      h('div.login',
+        h('section.login-hero',
+          h('div.hero-top', h('span.hero-pill', meta.title), h('img.hero-logo', { src: '/img/letsgrow.webp', alt: "Let's Grow" })),
+          h('div.hero-body',
+            h('h1', '고마웠던 동기에게,', h('br'), '응원 ', h('mark', '한마디')),
+            h('p.lead', meta.subtitle || '함께한 동료에게 마음을 남겨 주세요.')
+          ),
+          heroArt(),
+          h('dl.hero-facts',
+            h('div', h('dt', '수료식'), h('dd', '2027. 01. 19')),
+            h('div', h('dt', '공개'), h('dd', '행사 종료 후')),
+            h('div', h('dt', '쪽지'), h('dd', '받은 사람만'))
+          )
+        ),
+        h('section.login-panel', panel)
+      )
+    );
+    const key = joinKey();
+    if (key) renderJoin(panel, key);
+    else renderCodeLogin(panel, false);
+  }
+
+  // 예비용: 접속 코드로 들어가기
+  function renderCodeLogin(panel, fromJoin) {
     const input = h('input.code-input#code', {
       maxLength: 8, autocomplete: 'one-time-code', placeholder: '••••••', 'aria-label': '접속 코드', spellcheck: 'false', autocapitalize: 'characters',
     });
@@ -133,39 +169,103 @@
           btn.disabled = false;
         }
       },
-    },
-      h('label.field-label', { htmlFor: 'code' }, '접속 코드'),
-      input, btn, err
-    );
-
-    $app.replaceChildren(
-      h('div.login',
-        h('section.login-hero',
-          h('div.hero-top', h('span.hero-pill', meta.title), h('img.hero-logo', { src: '/img/letsgrow.webp', alt: "Let's Grow" })),
-          h('div.hero-body',
-            h('h1', '고마웠던 동기에게,', h('br'), '응원 ', h('mark', '한마디')),
-            h('p.lead', meta.subtitle || '함께한 동료에게 마음을 남겨 주세요.')
-          ),
-          heroArt(),
-          h('dl.hero-facts',
-            h('div', h('dt', '수료식'), h('dd', '2027. 01. 19')),
-            h('div', h('dt', '공개'), h('dd', '행사 종료 후')),
-            h('div', h('dt', '쪽지'), h('dd', '받은 사람만'))
-          )
-        ),
-        h('section.login-panel',
-          h('div.login-form',
-            h('h2', '로그인'),
-            h('p.sub', '운영진에게 받은 6자리 접속 코드를 입력해 주세요.'),
-            form,
-            h('p.note-fine', '코드를 받지 못했거나 잊어버렸다면 소속 트랙 운영진에게 문의해 주세요.'),
-            h('a.staff-link', { href: '/admin' }, '운영진 로그인 →')
-          )
-        )
-      )
+    }, h('label.field-label', { htmlFor: 'code' }, '접속 코드'), input, btn, err);
+    panel.replaceChildren(
+      fromJoin ? h('button.link.back', { type: 'button', onclick: () => renderJoin(panel, joinKey()) }, '← 이름으로 들어가기') : null,
+      h('h2', '로그인'),
+      h('p.sub', fromJoin ? '운영진에게 받은 접속 코드가 있다면 입력해 주세요.' : '단톡방에 공유된 지역 입장 링크로 들어와 주세요. 접속 코드를 받았다면 아래에 입력하면 돼요.'),
+      form,
+      h('p.note-fine', '입장 링크를 못 받았다면 소속 트랙 운영진에게 문의해 주세요.'),
+      h('a.staff-link', { href: '/admin' }, '운영진 로그인 →')
     );
     input.addEventListener('input', () => (input.value = input.value.toUpperCase().replace(/[^A-Z0-9]/g, '')));
     input.focus();
+  }
+
+  // 지역 입장: 트랙 → 이름 고르기
+  async function renderJoin(panel, key) {
+    panel.replaceChildren(h('p.sub', '불러오는 중…'));
+    let data;
+    try {
+      data = await api('GET', `/api/join/${encodeURIComponent(key)}`);
+    } catch (ex) {
+      if (ex.status === 404) { try { localStorage.removeItem('rp_join'); } catch {} }
+      panel.replaceChildren(h('h2', '입장 링크 확인'), h('p.sub', ex.message), h('button.btn.secondary.block', { onclick: () => renderCodeLogin(panel, false) }, '접속 코드로 들어가기'));
+      return;
+    }
+    let trackId = data.tracks[0]?.id;
+    const search = h('input.input.name-search', { type: 'search', placeholder: '이름 검색', 'aria-label': '이름 검색' });
+    const chips = h('div.chips.join-tracks');
+    const names = h('div.name-grid');
+    const draw = () => {
+      const qv = search.value.trim();
+      chips.hidden = !!qv;
+      chips.replaceChildren(...data.tracks.map((t) => h('button.chip', {
+        type: 'button', className: `chip${t.id === trackId ? ' on' : ''}${t.name === '운영진' ? ' staff' : ''}`,
+        onclick: () => { trackId = t.id; draw(); },
+      }, t.name)));
+      const list = qv
+        ? data.tracks.flatMap((t) => t.members.filter((m) => m.name.includes(qv)).map((m) => ({ ...m, track: t.name })))
+        : (data.tracks.find((t) => t.id === trackId)?.members || []).map((m) => ({ ...m, track: null }));
+      names.replaceChildren(...(list.length ? list.map((m) => h('button.name-btn', {
+        type: 'button', onclick: () => renderPin(panel, key, data, m),
+      }, h('b', m.name), m.track ? h('span', m.track) : null)) : [h('p.sub', '찾는 이름이 없어요')]));
+    };
+    search.addEventListener('input', draw);
+    panel.replaceChildren(
+      h('span.join-region', data.region.name),
+      h('h2', '내 이름을 찾아 주세요'),
+      h('p.sub', '트랙을 고르고 내 이름을 누르세요.'),
+      search, chips, names,
+      h('p.note-fine', '명단에 내 이름이 없으면 운영진에게 알려 주세요.'),
+      h('button.link', { type: 'button', onclick: () => renderCodeLogin(panel, true) }, '접속 코드가 있어요')
+    );
+    if (!data.tracks.length) names.replaceChildren(h('p.sub', '아직 등록된 명단이 없어요.'));
+    else draw();
+  }
+
+  // PIN 입력 (처음이면 새로 정하기)
+  function renderPin(panel, key, data, member) {
+    const first = !member.hasPin;
+    const pinAttrs = { type: 'password', inputMode: 'numeric', pattern: '[0-9]*', maxLength: 4, autocomplete: first ? 'new-password' : 'current-password', placeholder: '••••' };
+    const pin = h('input.code-input', { ...pinAttrs, 'aria-label': 'PIN' });
+    const pin2 = first ? h('input.code-input', { ...pinAttrs, 'aria-label': 'PIN 확인' }) : null;
+    const err = h('p.err', { role: 'alert' });
+    const btn = h('button.btn.block', { type: 'submit' }, first ? 'PIN 정하고 입장하기' : '입장하기');
+    for (const el of [pin, pin2].filter(Boolean)) el.addEventListener('input', () => (el.value = el.value.replace(/\D/g, '').slice(0, 4)));
+    const form = h('form', {
+      onsubmit: async (e) => {
+        e.preventDefault();
+        err.textContent = '';
+        if (!/^\d{4}$/.test(pin.value)) return (err.textContent = '숫자 4자리를 입력해 주세요');
+        if (first && pin.value !== pin2.value) return (err.textContent = '두 번 입력한 PIN이 달라요');
+        btn.disabled = true;
+        try {
+          const r = await api('POST', `/api/join/${encodeURIComponent(key)}/login`, { memberId: member.id, pin: pin.value });
+          await boot();
+          if (r.firstTime) toast('PIN이 정해졌어요. 다음에도 이 PIN으로 들어오세요');
+        } catch (ex) {
+          err.textContent = ex.message;
+          btn.disabled = false;
+          if (ex.status === 409) { member.hasPin = true; setTimeout(() => renderPin(panel, key, data, member), 1200); }
+        }
+      },
+    },
+      h('label.field-label', first ? '사용할 PIN (숫자 4자리)' : 'PIN (숫자 4자리)'), pin,
+      first ? h('label.field-label.mt', 'PIN 한 번 더') : null, pin2,
+      btn, err
+    );
+    panel.replaceChildren(
+      h('button.link.back', { type: 'button', onclick: () => renderJoin(panel, key) }, '← 다른 이름 고르기'),
+      h('span.join-region', data.region.name),
+      h('h2', `${member.name}님`),
+      h('p.sub', first ? '처음 오셨네요! 앞으로 들어올 때 쓸 숫자 4자리를 정해 주세요.' : '정해 둔 PIN 숫자 4자리를 입력해 주세요.'),
+      form,
+      h('p.note-fine', first
+        ? '본인 이름이 맞는지 꼭 확인해 주세요. PIN은 다른 사람에게 알려 주지 마세요.'
+        : 'PIN을 잊었거나, 정한 적이 없는데 PIN을 물어본다면 운영진에게 PIN 초기화를 요청해 주세요.')
+    );
+    pin.focus();
   }
 
   // ── 앱 껍데기 ─────────────────────────────────────────────

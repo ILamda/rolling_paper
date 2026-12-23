@@ -102,7 +102,7 @@
   function render() {
     const tabs = [
       ['queue', '검토함', data.queue.length],
-      ['roster', '명단 · 접속 코드'],
+      ['roster', '명단 · 입장 링크'],
       ['open', '공개 · 설정'],
       ...(isSuper() ? [['words', '금지어']] : []),
     ];
@@ -183,12 +183,31 @@
       r.tracks.map((t) => trackBlock(r, t))
     ));
 
+    const joinUrl = (r) => `${location.origin}/j/${r.join_key}`;
+    const joinPanel = h('section.panel',
+      h('h2', '지역 입장 링크'),
+      h('p.muted', '지역마다 링크 하나만 단톡방에 올리거나 QR을 화면에 띄우면 돼요. 들어온 사람은 자기 이름을 고르고, 처음 한 번 숫자 4자리 PIN을 정해요. 다른 지역 링크로는 우리 지역 명단이 보이지 않아요.'),
+      h('div.join-list', data.regions.map((r) => h('div.join-row',
+        h('img.join-qr', { src: `/api/admin/regions/${r.id}/qr.svg?k=${r.join_key}`, alt: `${r.name} 입장 QR`, width: 112, height: 112 }),
+        h('div.join-info',
+          h('b', r.name),
+          h('code.join-url', joinUrl(r)),
+          h('div.row',
+            h('button.btn.small', { onclick: act(async () => { await navigator.clipboard.writeText(joinUrl(r)); toast('링크를 복사했어요'); }) }, '링크 복사'),
+            h('a.btn.secondary.small', { href: `/api/admin/regions/${r.id}/qr.svg?k=${r.join_key}`, download: `${r.name}-입장-QR.svg` }, 'QR 저장'),
+            h('button.btn.secondary.small', { onclick: act(async () => { if (confirm(`${r.name} 입장 링크를 새로 만들까요? 예전 링크와 QR은 바로 못 쓰게 돼요. (이미 로그인한 사람은 그대로 유지돼요)`)) { await api('POST', `/api/admin/regions/${r.id}/join-key`); load(); } }) }, '링크 새로 만들기')
+          )
+        )
+      )))
+    );
+
     return [
+      joinPanel,
       h('section.panel',
         h('h2', `명단 · 총 ${total}명`, h('span.sp'),
           h('a.btn.secondary.small', { href: '/api/admin/codes.csv' }, 'CSV 내려받기'),
           h('button.btn.secondary.small', { onclick: () => printSlips(null) }, '전체 코드 인쇄')),
-        h('p.muted', '등록된 사람만 접속할 수 있어요. 한 사람마다 6자리 접속 코드가 만들어지니, 인쇄하거나 CSV로 받아서 나눠 주세요. 빨간 숫자는 아직 쪽지를 받지 못한 사람이에요.'),
+        h('p.muted', '명단에 있는 사람만 들어올 수 있어요. 누가 남의 이름으로 먼저 PIN을 정했다면 그 사람의 PIN을 초기화해 주세요. 접속 코드는 링크를 쓰기 어려운 사람을 위한 예비용이에요. 빨간 숫자는 아직 쪽지를 받지 못한 사람이에요.'),
         regionBlocks,
         isSuper() ? h('div.row', { style: 'margin-top:4px' }, (() => {
           const inp = h('input.input', { placeholder: '새 지역 이름' });
@@ -228,16 +247,18 @@
         ),
         t.members.length
           ? h('table',
-              h('thead', h('tr', ['이름', '접속 코드', '받은 쪽지', '보낸 쪽지', '마지막 접속', ''].map((x) => h('th', x)))),
+              h('thead', h('tr', ['이름', 'PIN', '받은 쪽지', '보낸 쪽지', '마지막 접속', '예비 코드', ''].map((x) => h('th', x)))),
               h('tbody', t.members.map((m) => h('tr',
                 h('td', m.name),
-                h('td.code', m.code),
+                h('td', m.pin_set_at ? h('span.state.on', `● ${fmtShort(m.pin_set_at)} 설정`) : h('span.state.off', '○ 아직')),
                 h('td.num', { className: `num${m.received ? '' : ' zero'}` }, String(m.received)),
                 h('td.num', String(m.sent)),
                 h('td.muted', m.last_login_at ? fmtShort(m.last_login_at) : '—'),
+                h('td.code.small-code', m.code),
                 h('td', { style: 'white-space:nowrap' },
                   h('button.link', { onclick: act(async () => { const name = prompt('이름', m.name); if (name) { await api('PATCH', `/api/admin/members/${m.id}`, { name }); load(); } }) }, '이름'),
                   h('button.link', { onclick: moveTo(m) }, '트랙 이동'),
+                m.pin_set_at ? h('button.link', { onclick: act(async () => { if (confirm(`${m.name}님의 PIN을 초기화할까요? 다음에 들어올 때 PIN을 새로 정하게 되고, 지금 로그인된 기기는 로그아웃돼요.`)) { await api('POST', `/api/admin/members/${m.id}/reset-pin`); toast('PIN을 초기화했어요'); load(); } }) }, 'PIN 초기화') : null,
                   h('button.link', { onclick: act(async () => { if (confirm(`${m.name}님의 코드를 새로 발급할까요? 기존 코드로는 접속할 수 없게 돼요.`)) { await api('POST', `/api/admin/members/${m.id}/reset-code`); load(); } }) }, '코드 재발급'),
                   h('button.link.red', { onclick: act(async () => { if (confirm(`${m.name}님을 삭제할까요? 주고받은 쪽지도 모두 지워져요.`)) { await api('DELETE', `/api/admin/members/${m.id}`); load(); } }) }, '삭제')
                 )
