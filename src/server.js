@@ -1,0 +1,601 @@
+'use strict';
+const path = require('node:path');
+const crypto = require('node:crypto');
+const express = require('express');
+const { openDb, newCode, hashPassword, checkPassword, getSetting, setSetting, tx, now } = require('./db');
+const { moderate, MAX_LEN } = require('./filter');
+
+const COLORS = ['butter', 'peach', 'rose', 'lilac', 'sky', 'sage'];
+const SESSION_DAYS = 30;
+const STRIKES_FOR_REVIEW = 3; // 반려·신고가 이만큼 쌓인 사람의 쪽지는 모두 검토로 보낸다
+// 기본 공개 시각: 수료식 행사가 모두 끝난 뒤 (2027-01-19 18:00 KST). 관리자 화면에서 바꿀 수 있다.
+const DEFAULT_OPEN_AT = Date.UTC(2027, 0, 19, 9, 0, 0);
+
+function createApp({ dbFile, adminPassword } = {}) {
+  const db = openDb(dbFile || process.env.DB_FILE || path.join(__dirname, '..', 'data', 'rolling-paper.db'));
+
+  // 전체 관리자 비밀번호: 환경변수 → 없으면 최초 실행 시 만들어 DB에 저장하고 로그로 알려 준다.
+  let adminPw = adminPassword || process.env.ADMIN_PASSWORD || getSetting(db, 'admin_password');
+  if (!adminPw) {
+    adminPw = crypto.randomBytes(9).toString('base64url');
+    setSetting(db, 'admin_password', adminPw);
+    console.log(`\n[롤링페이퍼] 전체 관리자 비밀번호가 생성되었습니다: ${adminPw}\n  (ADMIN_PASSWORD 환경변수로 바꿀 수 있어요)\n`);
+  }
+
+  const app = express();
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '64kb' }));
+  app.use((req, res, next) => {
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Referrer-Policy', 'same-origin');
+    res.set('X-Frame-Options', 'DENY');
+    next();
+  });
+
+  // ── 공통 유틸 ───────────────────────────────────────────────
+  const q = (sql) => db.prepare(sql);
+  const cookies = (req) =>
+    Object.fromEntries(
+      (req.headers.cookie || '')
+        .split(';')
+        .map((c) => c.trim().split('='))
+        .filter((p) => p[0])
+        .map(([k, ...v]) => [k, decodeURIComponent(v.join('='))])
+    );
+  const fail = (res, status, error) => res.status(status).json({ error });
+
+  function setCookie(req, res, name, value, maxAgeSec) {
+    const secure = req.secure || process.env.COOKIE_SECURE === '1';
+    res.append(
+      'Set-Cookie',
+      `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secure ? '; Secure' : ''}`
+    );
+  }
+
+  function createSession({ memberId = null, isAdmin = false, regionId = null, days = SESSION_DAYS }) {
+    const token = crypto.randomBytes(32).toString('base64url');
+    q('INSERT INTO sessions (token, member_id, is_admin, region_id, expires_at) VALUES (?, ?, ?, ?, ?)').run(
+      token, memberId, isAdmin ? 1 : 0, regionId, now() + days * 86400e3
+    );
+    return token;
+  }
+
+  // 간단한 메모리 rate limiter
+  const buckets = new Map();
+  function limited(key, max, windowMs) {
+    const t = now();
+    const arr = (buckets.get(key) || []).filter((x) => t - x < windowMs);
+    const over = arr.length >= max;
+    if (!over) arr.push(t);
+    buckets.set(key, arr);
+    return over;
+  }
+  setInterval(() => {
+    const t = now();
+    for (const [k, arr] of buckets) if (!arr.some((x) => t - x < 3600e3)) buckets.delete(k);
+    q('DELETE FROM sessions WHERE expires_at < ?').run(t);
+  }, 600e3).unref();
+
+  // 다른 사이트에서 보낸 요청(CSRF) 차단: 변경 요청은 우리 페이지만 붙이는 헤더가 있어야 한다.
+  app.use('/api', (req, res, next) => {
+    if (req.method !== 'GET' && req.get('X-Requested-With') !== 'rolling-paper') return fail(res, 403, '잘못된 요청이에요');
+    next();
+  });
+
+  function loadSession(req, cookieName, admin) {
+    const token = cookies(req)[cookieName];
+    if (!token) return null;
+    const s = q('SELECT * FROM sessions WHERE token = ? AND expires_at > ? AND is_admin = ?').get(token, now(), admin ? 1 : 0);
+    return s ? { ...s, token } : null;
+  }
+
+  const MEMBER_SQL = `SELECT m.id, m.name, m.class_id, c.name AS track_name, c.region_id, r.name AS region_name
+                        FROM members m JOIN classes c ON c.id = m.class_id JOIN regions r ON r.id = c.region_id`;
+
+  function requireMember(req, res, next) {
+    const s = loadSession(req, 'rp_s', false);
+    const m = s && q(`${MEMBER_SQL} WHERE m.id = ?`).get(s.member_id);
+    if (!m) return fail(res, 401, '로그인이 필요해요');
+    req.member = m;
+    next();
+  }
+
+  function requireAdmin(req, res, next) {
+    const s = loadSession(req, 'rp_a', true);
+    if (!s) return fail(res, 401, '관리자 로그인이 필요해요');
+    req.adminRegion = s.region_id; // null = 전체 관리자
+    next();
+  }
+  const requireSuper = (req, res, next) => (req.adminRegion == null ? next() : fail(res, 403, '전체 관리자만 할 수 있어요'));
+
+  const settings = () => ({
+    title: getSetting(db, 'title', '수료 롤링페이퍼'),
+    subtitle: getSetting(db, 'subtitle', '함께한 시간에 고마움을 전해요'),
+    openAt: Number(getSetting(db, 'open_at', String(DEFAULT_OPEN_AT))) || 0,
+    maxPerPair: Number(getSetting(db, 'max_per_pair', '3')) || 3,
+    crossRegion: getSetting(db, 'cross_region', '1') === '1',
+  });
+  // 지역 공개 시각이 따로 있으면 그것을, 없으면 전체 공개 시각을 따른다
+  const openAtFor = (regionId, s = settings()) => {
+    const r = q('SELECT open_at FROM regions WHERE id = ?').get(regionId);
+    return r && r.open_at != null ? r.open_at : s.openAt;
+  };
+  const isOpenAt = (openAt) => !openAt || now() >= openAt;
+  const customWords = () => q('SELECT word, level FROM custom_words').all();
+
+  function regionsWithTracks(onlyRegion = null) {
+    const regions = q('SELECT id, name, open_at, admin_hash IS NOT NULL AS has_admin FROM regions ORDER BY sort, id').all()
+      .filter((r) => onlyRegion == null || r.id === onlyRegion);
+    const tracks = q('SELECT id, region_id, name FROM classes ORDER BY sort, id').all();
+    return regions.map((r) => ({ ...r, has_admin: !!r.has_admin, tracks: tracks.filter((t) => t.region_id === r.id) }));
+  }
+
+  // ── 공개 ───────────────────────────────────────────────────
+  app.get('/api/meta', (req, res) => {
+    const s = settings();
+    res.json({ title: s.title, subtitle: s.subtitle, now: now() });
+  });
+
+  app.post('/api/login', (req, res) => {
+    if (limited(`login:${req.ip}`, 15, 10 * 60e3)) return fail(res, 429, '시도가 너무 많아요. 10분 뒤에 다시 해 주세요');
+    const code = String(req.body?.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const m = code && q('SELECT id FROM members WHERE code = ?').get(code);
+    if (!m) return fail(res, 401, '접속 코드를 다시 확인해 주세요');
+    q('UPDATE members SET last_login_at = ? WHERE id = ?').run(now(), m.id);
+    setCookie(req, res, 'rp_s', createSession({ memberId: m.id }), SESSION_DAYS * 86400);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/logout', (req, res) => {
+    const s = loadSession(req, 'rp_s', false);
+    if (s) q('DELETE FROM sessions WHERE token = ?').run(s.token);
+    setCookie(req, res, 'rp_s', '', 0);
+    res.json({ ok: true });
+  });
+
+  // ── 수강생 ─────────────────────────────────────────────────
+  app.get('/api/me', requireMember, (req, res) => {
+    const m = req.member;
+    const s = settings();
+    const counts = q(
+      `SELECT COUNT(*) AS total, SUM(read_at IS NULL) AS unread FROM notes WHERE recipient_id = ? AND status = 'approved'`
+    ).get(m.id);
+    const openAt = openAtFor(m.region_id, s);
+    res.json({
+      me: { id: m.id, name: m.name, trackId: m.class_id, trackName: m.track_name, regionId: m.region_id, regionName: m.region_name },
+      regions: regionsWithTracks(s.crossRegion ? null : m.region_id).map((r) => ({ id: r.id, name: r.name, tracks: r.tracks })),
+      received: counts.total || 0,
+      unread: counts.unread || 0,
+      open: isOpenAt(openAt),
+      openAt,
+      maxLen: MAX_LEN,
+      colors: COLORS,
+    });
+  });
+
+  app.get('/api/board/:trackId', requireMember, (req, res) => {
+    const track = q('SELECT c.id, c.name, c.region_id, r.name AS region_name FROM classes c JOIN regions r ON r.id = c.region_id WHERE c.id = ?')
+      .get(Number(req.params.trackId));
+    if (!track) return fail(res, 404, '트랙을 찾을 수 없어요');
+    if (!settings().crossRegion && track.region_id !== req.member.region_id) return fail(res, 403, '다른 지역은 볼 수 없어요');
+    const members = q(
+      `SELECT m.id, m.name,
+              (SELECT COUNT(*) FROM notes n WHERE n.recipient_id = m.id AND n.sender_id = ? AND n.status IN ('approved','pending')) AS sent
+         FROM members m WHERE m.class_id = ? ORDER BY m.name COLLATE NOCASE, m.id`
+    ).all(req.member.id, track.id);
+    res.json({ track, members: members.map((x) => ({ ...x, isMe: x.id === req.member.id })) });
+  });
+
+  app.post('/api/notes', requireMember, (req, res) => {
+    const me = req.member;
+    const recipientId = Number(req.body?.recipientId);
+    const color = COLORS.includes(req.body?.color) ? req.body.color : COLORS[0];
+    const anonymous = req.body?.anonymous ? 1 : 0;
+    const body = String(req.body?.body || '')
+      .replace(/\r\n?/g, '\n')
+      .replace(/[\u0000-\u0009\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+
+    const recipient = q(`${MEMBER_SQL} WHERE m.id = ?`).get(recipientId);
+    if (!recipient) return fail(res, 404, '받는 사람을 찾을 수 없어요');
+    if (recipient.id === me.id) return fail(res, 400, '나에게는 쪽지를 보낼 수 없어요');
+    const s = settings();
+    if (!s.crossRegion && recipient.region_id !== me.region_id) return fail(res, 403, '다른 지역에는 쪽지를 보낼 수 없어요');
+
+    if (limited(`note:${me.id}`, 8, 60e3) || limited(`note10:${me.id}`, 40, 10 * 60e3)) {
+      return fail(res, 429, '쪽지를 너무 빨리 보내고 있어요. 잠시 후에 다시 보내 주세요');
+    }
+
+    const pair = q(
+      `SELECT COUNT(*) AS n FROM notes WHERE sender_id = ? AND recipient_id = ? AND status IN ('approved','pending')`
+    ).get(me.id, recipient.id).n;
+    if (pair >= s.maxPerPair) return fail(res, 400, `한 사람에게는 쪽지를 ${s.maxPerPair}장까지 남길 수 있어요`);
+
+    if (q(`SELECT 1 FROM notes WHERE sender_id = ? AND recipient_id = ? AND body = ?`).get(me.id, recipient.id, body)) {
+      return fail(res, 400, '같은 내용의 쪽지를 이미 보냈어요');
+    }
+
+    const mod = moderate(body, customWords());
+    if (mod.action === 'block') return fail(res, 400, mod.message);
+
+    let status = mod.action === 'review' ? 'pending' : 'approved';
+    const reasons = [...mod.reasons];
+
+    // 장난 쪽지로 반려·신고를 여러 번 받은 사람은 이후 쪽지를 모두 검토
+    const strikes = q(`SELECT COUNT(*) AS n FROM notes WHERE sender_id = ? AND (status = 'rejected' OR reported = 1)`).get(me.id).n;
+    if (strikes >= STRIKES_FOR_REVIEW && status === 'approved') {
+      status = 'pending';
+      reasons.push(`반려·신고 ${strikes}회 이력`);
+    }
+    // 같은 문장을 여러 사람에게 복사해 붙이는 경우
+    const copies = q(`SELECT COUNT(DISTINCT recipient_id) AS n FROM notes WHERE sender_id = ? AND body = ?`).get(me.id, body).n;
+    if (copies >= 5 && status === 'approved') {
+      status = 'pending';
+      reasons.push('같은 문장을 여러 명에게 보냄');
+    }
+
+    const info = q(
+      `INSERT INTO notes (sender_id, recipient_id, body, color, anonymous, status, flag_reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(me.id, recipient.id, body, color, anonymous, status, reasons.join(', ') || null, now());
+
+    res.json({
+      ok: true,
+      id: Number(info.lastInsertRowid),
+      status,
+      message: status === 'pending' ? '접수됐어요. 운영진 확인 후 전달됩니다.' : `${recipient.name}님에게 쪽지를 남겼어요`,
+    });
+  });
+
+  app.get('/api/notes/inbox', requireMember, (req, res) => {
+    const openAt = openAtFor(req.member.region_id);
+    const count = q(`SELECT COUNT(*) AS n FROM notes WHERE recipient_id = ? AND status = 'approved'`).get(req.member.id).n;
+    if (!isOpenAt(openAt)) return res.json({ locked: true, openAt, count, notes: [] });
+    const notes = q(
+      `SELECT n.id, n.body, n.color, n.anonymous, n.created_at, n.read_at, m.name AS sender_name, c.name AS sender_track, r.name AS sender_region
+         FROM notes n JOIN members m ON m.id = n.sender_id JOIN classes c ON c.id = m.class_id JOIN regions r ON r.id = c.region_id
+        WHERE n.recipient_id = ? AND n.status = 'approved' ORDER BY n.created_at`
+    ).all(req.member.id);
+    res.json({
+      locked: false,
+      count,
+      notes: notes.map((n) => ({
+        id: n.id,
+        body: n.body,
+        color: n.color,
+        from: n.anonymous ? null : n.sender_name,
+        fromTrack: n.anonymous ? null : `${n.sender_region} ${n.sender_track}`,
+        createdAt: n.created_at,
+        unread: n.read_at == null,
+      })),
+    });
+  });
+
+  app.post('/api/notes/read-all', requireMember, (req, res) => {
+    if (isOpenAt(openAtFor(req.member.region_id))) {
+      q(`UPDATE notes SET read_at = ? WHERE recipient_id = ? AND status = 'approved' AND read_at IS NULL`).run(now(), req.member.id);
+    }
+    res.json({ ok: true });
+  });
+
+  app.post('/api/notes/:id/report', requireMember, (req, res) => {
+    const r = q(`UPDATE notes SET status = 'hidden', reported = 1 WHERE id = ? AND recipient_id = ? AND status = 'approved'`).run(
+      Number(req.params.id), req.member.id
+    );
+    if (!r.changes) return fail(res, 404, '쪽지를 찾을 수 없어요');
+    res.json({ ok: true });
+  });
+
+  app.get('/api/notes/sent', requireMember, (req, res) => {
+    const notes = q(
+      `SELECT n.id, n.body, n.color, n.anonymous, n.status, n.created_at, m.name AS to_name, c.name AS to_track, r.name AS to_region
+         FROM notes n JOIN members m ON m.id = n.recipient_id JOIN classes c ON c.id = m.class_id JOIN regions r ON r.id = c.region_id
+        WHERE n.sender_id = ? ORDER BY n.created_at DESC`
+    ).all(req.member.id);
+    res.json({
+      notes: notes.map((n) => ({
+        id: n.id,
+        body: n.body,
+        color: n.color,
+        anonymous: !!n.anonymous,
+        // 받는 사람이 숨긴 것은 보낸 사람에게는 '전달됨'으로 보여 준다
+        status: n.status === 'hidden' ? 'approved' : n.status,
+        createdAt: n.created_at,
+        to: n.to_name,
+        toTrack: `${n.to_region} ${n.to_track}`,
+      })),
+    });
+  });
+
+  app.delete('/api/notes/:id', requireMember, (req, res) => {
+    const r = q(`DELETE FROM notes WHERE id = ? AND sender_id = ? AND status IN ('approved','pending')`).run(Number(req.params.id), req.member.id);
+    if (!r.changes) return fail(res, 404, '쪽지를 찾을 수 없어요');
+    res.json({ ok: true });
+  });
+
+  // ── 관리자 ─────────────────────────────────────────────────
+  // 전체 관리자 비밀번호 또는 지역 매니저 비밀번호로 로그인
+  app.post('/api/admin/login', (req, res) => {
+    if (limited(`admin:${req.ip}`, 10, 10 * 60e3)) return fail(res, 429, '시도가 너무 많아요. 10분 뒤에 다시 해 주세요');
+    const pw = String(req.body?.password || '');
+    const digest = (v) => crypto.createHash('sha256').update(v).digest();
+    let regionId;
+    if (crypto.timingSafeEqual(digest(pw), digest(adminPw))) regionId = null;
+    else {
+      const r = pw && q('SELECT id, admin_hash FROM regions WHERE admin_hash IS NOT NULL').all().find((x) => checkPassword(pw, x.admin_hash));
+      if (!r) return fail(res, 401, '비밀번호가 틀렸어요');
+      regionId = r.id;
+    }
+    setCookie(req, res, 'rp_a', createSession({ isAdmin: true, regionId, days: 1 }), 86400);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/admin/logout', (req, res) => {
+    const s = loadSession(req, 'rp_a', true);
+    if (s) q('DELETE FROM sessions WHERE token = ?').run(s.token);
+    setCookie(req, res, 'rp_a', '', 0);
+    res.json({ ok: true });
+  });
+
+  app.use('/api/admin', requireAdmin);
+
+  // 지역 매니저는 자기 지역만 다룰 수 있다
+  const inScope = (req, regionId) => req.adminRegion == null || req.adminRegion === regionId;
+  const trackRegion = (trackId) => q('SELECT region_id FROM classes WHERE id = ?').get(trackId)?.region_id;
+  const memberRegion = (memberId) =>
+    q('SELECT c.region_id FROM members m JOIN classes c ON c.id = m.class_id WHERE m.id = ?').get(memberId)?.region_id;
+
+  app.get('/api/admin/overview', (req, res) => {
+    const regions = regionsWithTracks(req.adminRegion);
+    const members = q(
+      `SELECT m.id, m.class_id, m.name, m.code, m.last_login_at,
+              (SELECT COUNT(*) FROM notes n WHERE n.recipient_id = m.id AND n.status = 'approved') AS received,
+              (SELECT COUNT(*) FROM notes n WHERE n.sender_id = m.id) AS sent
+         FROM members m ORDER BY m.name COLLATE NOCASE, m.id`
+    ).all();
+    const regionFilter = req.adminRegion == null ? '' : 'WHERE c.region_id = ?';
+    const stats = q(
+      `SELECT COUNT(*) AS total, SUM(n.status='approved') AS approved, SUM(n.status='pending') AS pending,
+              SUM(n.status='rejected') AS rejected, SUM(n.reported=1 AND n.status='hidden') AS reported
+         FROM notes n JOIN members m ON m.id = n.recipient_id JOIN classes c ON c.id = m.class_id ${regionFilter}`
+    ).get(...(req.adminRegion == null ? [] : [req.adminRegion]));
+    const s = settings();
+    res.json({
+      role: req.adminRegion == null ? 'super' : 'region',
+      regions: regions.map((r) => ({
+        ...r,
+        effectiveOpenAt: r.open_at != null ? r.open_at : s.openAt,
+        tracks: r.tracks.map((t) => ({ ...t, members: members.filter((m) => m.class_id === t.id) })),
+      })),
+      stats: Object.fromEntries(Object.entries(stats).map(([k, v]) => [k, v || 0])),
+      settings: s,
+    });
+  });
+
+  // 지역: 추가(전체) / 이름·매니저 비밀번호(전체) / 공개 시각(전체 또는 해당 지역 매니저)
+  app.post('/api/admin/regions', requireSuper, (req, res) => {
+    const name = String(req.body?.name || '').trim().slice(0, 30);
+    if (!name) return fail(res, 400, '지역 이름을 입력해 주세요');
+    const sort = q('SELECT COALESCE(MAX(sort), 0) + 1 AS s FROM regions').get().s;
+    q('INSERT INTO regions (name, sort) VALUES (?, ?)').run(name, sort);
+    res.json({ ok: true });
+  });
+
+  app.patch('/api/admin/regions/:id', (req, res) => {
+    const id = Number(req.params.id);
+    if (!q('SELECT 1 FROM regions WHERE id = ?').get(id)) return fail(res, 404, '지역을 찾을 수 없어요');
+    if (!inScope(req, id)) return fail(res, 403, '담당 지역만 바꿀 수 있어요');
+    const b = req.body || {};
+    if ((b.name != null || b.password !== undefined) && req.adminRegion != null) return fail(res, 403, '전체 관리자만 할 수 있어요');
+    if (b.name != null) {
+      const name = String(b.name).trim().slice(0, 30);
+      if (!name) return fail(res, 400, '지역 이름을 입력해 주세요');
+      q('UPDATE regions SET name = ? WHERE id = ?').run(name, id);
+    }
+    if (b.password !== undefined) {
+      const pw = b.password == null ? '' : String(b.password);
+      if (pw && pw.length < 6) return fail(res, 400, '비밀번호는 6자 이상으로 정해 주세요');
+      if (pw === adminPw) return fail(res, 400, '전체 관리자 비밀번호와 달라야 해요');
+      q('UPDATE regions SET admin_hash = ? WHERE id = ?').run(pw ? hashPassword(pw) : null, id);
+      if (!pw) q('DELETE FROM sessions WHERE is_admin = 1 AND region_id = ?').run(id);
+    }
+    if (b.openAt !== undefined) {
+      // null = 전체 설정 따르기, 0 = 지금 공개
+      q('UPDATE regions SET open_at = ? WHERE id = ?').run(b.openAt == null ? null : Number(b.openAt) || 0, id);
+    }
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/admin/regions/:id', requireSuper, (req, res) => {
+    const id = Number(req.params.id);
+    if (q('SELECT COUNT(*) AS n FROM classes WHERE region_id = ?').get(id).n) return fail(res, 400, '트랙이 있는 지역은 지울 수 없어요');
+    q('DELETE FROM regions WHERE id = ?').run(id);
+    res.json({ ok: true });
+  });
+
+  // 트랙
+  app.post('/api/admin/tracks', requireSuper, (req, res) => {
+    const name = String(req.body?.name || '').trim().slice(0, 30);
+    const regionId = Number(req.body?.regionId);
+    if (!name) return fail(res, 400, '트랙 이름을 입력해 주세요');
+    if (!q('SELECT 1 FROM regions WHERE id = ?').get(regionId)) return fail(res, 400, '지역을 찾을 수 없어요');
+    const sort = q('SELECT COALESCE(MAX(sort), 0) + 1 AS s FROM classes WHERE region_id = ?').get(regionId).s;
+    q('INSERT INTO classes (region_id, name, sort) VALUES (?, ?, ?)').run(regionId, name, sort);
+    res.json({ ok: true });
+  });
+
+  app.patch('/api/admin/tracks/:id', (req, res) => {
+    const id = Number(req.params.id);
+    const name = String(req.body?.name || '').trim().slice(0, 30);
+    if (!name) return fail(res, 400, '트랙 이름을 입력해 주세요');
+    const rid = trackRegion(id);
+    if (rid == null || !inScope(req, rid)) return fail(res, 403, '담당 지역만 바꿀 수 있어요');
+    q('UPDATE classes SET name = ? WHERE id = ?').run(name, id);
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/admin/tracks/:id', requireSuper, (req, res) => {
+    const id = Number(req.params.id);
+    if (q('SELECT COUNT(*) AS n FROM members WHERE class_id = ?').get(id).n) {
+      return fail(res, 400, '수강생이 있는 트랙은 지울 수 없어요. 먼저 수강생을 지우거나 옮겨 주세요');
+    }
+    q('DELETE FROM classes WHERE id = ?').run(id);
+    res.json({ ok: true });
+  });
+
+  // 일괄 등록: trackId가 있으면 한 줄에 이름 하나(쉼표 구분도 가능),
+  // 없으면 한 줄에 "지역, 트랙, 이름" (쉼표·탭·공백 구분)
+  app.post('/api/admin/members', (req, res) => {
+    const tracks = q('SELECT c.id, c.name, c.region_id, r.name AS region FROM classes c JOIN regions r ON r.id = c.region_id').all()
+      .filter((t) => inScope(req, t.region_id));
+    const norm = (v) => String(v || '').replace(/\s/g, '');
+    const fixed = req.body?.trackId ? Number(req.body.trackId) : null;
+    if (fixed && !tracks.some((t) => t.id === fixed)) return fail(res, 400, '트랙을 찾을 수 없어요');
+
+    const lines = String(req.body?.text || '').split(/\n/).map((l) => l.trim()).filter(Boolean);
+    const rows = [];
+    const errors = [];
+    for (const line of lines) {
+      if (fixed) {
+        for (const nm of line.split(/[,\t]/).map((x) => x.trim()).filter(Boolean)) rows.push([fixed, nm.slice(0, 30)]);
+        continue;
+      }
+      const parts = line.includes(',') || line.includes('\t') ? line.split(/\s*[,\t]\s*/) : line.split(/\s+/);
+      const [region, track, ...rest] = parts;
+      const name = rest.join(' ').trim();
+      const t = name && tracks.find((x) => norm(x.region) === norm(region) && (norm(x.name) === norm(track) || norm(x.name) === `${norm(track)}트랙`));
+      if (!t) errors.push(line);
+      else rows.push([t.id, name.slice(0, 30)]);
+    }
+    if (!rows.length) {
+      return fail(res, 400, errors.length ? `지역·트랙을 알 수 없는 줄: ${errors.slice(0, 5).join(' / ')}` : '등록할 이름이 없어요');
+    }
+    const ins = q('INSERT INTO members (class_id, name, code, created_at) VALUES (?, ?, ?, ?)');
+    tx(db, () => rows.forEach(([tid, nm]) => ins.run(tid, nm, newCode(db), now())));
+    res.json({ ok: true, added: rows.length, errors });
+  });
+
+  app.patch('/api/admin/members/:id', (req, res) => {
+    const id = Number(req.params.id);
+    const m = q('SELECT * FROM members WHERE id = ?').get(id);
+    if (!m || !inScope(req, memberRegion(id))) return fail(res, 404, '수강생을 찾을 수 없어요');
+    const name = req.body?.name != null ? String(req.body.name).trim().slice(0, 30) : m.name;
+    const trackId = req.body?.trackId != null ? Number(req.body.trackId) : m.class_id;
+    if (!name) return fail(res, 400, '이름을 입력해 주세요');
+    const tr = trackRegion(trackId);
+    if (tr == null || !inScope(req, tr)) return fail(res, 400, '트랙을 찾을 수 없어요');
+    q('UPDATE members SET name = ?, class_id = ? WHERE id = ?').run(name, trackId, id);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/admin/members/:id/reset-code', (req, res) => {
+    const id = Number(req.params.id);
+    const rid = memberRegion(id);
+    if (rid == null || !inScope(req, rid)) return fail(res, 404, '수강생을 찾을 수 없어요');
+    const code = newCode(db);
+    q('UPDATE members SET code = ? WHERE id = ?').run(code, id);
+    q('DELETE FROM sessions WHERE member_id = ?').run(id);
+    res.json({ ok: true, code });
+  });
+
+  app.delete('/api/admin/members/:id', (req, res) => {
+    const id = Number(req.params.id);
+    const rid = memberRegion(id);
+    if (rid == null || !inScope(req, rid)) return fail(res, 404, '수강생을 찾을 수 없어요');
+    q('DELETE FROM members WHERE id = ?').run(id);
+    res.json({ ok: true });
+  });
+
+  // 검토함: 검토 대기 + 신고된 쪽지만 내용이 보인다. (정상 전달된 쪽지 내용은 관리자도 보지 않는다)
+  // 받는 사람의 지역 기준으로 지역 매니저에게 보인다.
+  app.get('/api/admin/queue', (req, res) => {
+    const rows = q(
+      `SELECT n.id, n.body, n.color, n.anonymous, n.status, n.reported, n.flag_reason, n.created_at,
+              s.name AS sender_name, sr.name || ' ' || sc.name AS sender_track,
+              r.name AS recipient_name, rr.name || ' ' || rc.name AS recipient_track, rc.region_id,
+              (SELECT COUNT(*) FROM notes x WHERE x.sender_id = n.sender_id AND (x.status = 'rejected' OR x.reported = 1)) AS sender_strikes
+         FROM notes n
+         JOIN members s ON s.id = n.sender_id JOIN classes sc ON sc.id = s.class_id JOIN regions sr ON sr.id = sc.region_id
+         JOIN members r ON r.id = n.recipient_id JOIN classes rc ON rc.id = r.class_id JOIN regions rr ON rr.id = rc.region_id
+        WHERE n.status = 'pending' OR (n.status = 'hidden' AND n.reported = 1)
+        ORDER BY n.created_at`
+    ).all();
+    res.json({ notes: rows.filter((n) => inScope(req, n.region_id)) });
+  });
+
+  app.post('/api/admin/notes/:id/:action', (req, res) => {
+    const id = Number(req.params.id);
+    const n = q('SELECT * FROM notes WHERE id = ?').get(id);
+    if (!n || !inScope(req, memberRegion(n.recipient_id))) return fail(res, 404, '쪽지를 찾을 수 없어요');
+    const action = req.params.action;
+    if (action === 'approve' && n.status === 'pending') q(`UPDATE notes SET status = 'approved' WHERE id = ?`).run(id);
+    else if (action === 'reject') q(`UPDATE notes SET status = 'rejected' WHERE id = ?`).run(id);
+    else if (action === 'dismiss' && n.reported) q(`UPDATE notes SET reported = 2 WHERE id = ?`).run(id); // 숨김은 유지, 신고 처리 완료
+    else return fail(res, 400, '처리할 수 없는 요청이에요');
+    res.json({ ok: true });
+  });
+
+  app.put('/api/admin/settings', requireSuper, (req, res) => {
+    const b = req.body || {};
+    if (b.title != null) setSetting(db, 'title', String(b.title).trim().slice(0, 60));
+    if (b.subtitle != null) setSetting(db, 'subtitle', String(b.subtitle).trim().slice(0, 100));
+    if (b.openAt != null) setSetting(db, 'open_at', String(Number(b.openAt) || 0));
+    if (b.maxPerPair != null) setSetting(db, 'max_per_pair', String(Math.min(20, Math.max(1, Number(b.maxPerPair) || 3))));
+    if (b.crossRegion != null) setSetting(db, 'cross_region', b.crossRegion ? '1' : '0');
+    res.json({ ok: true, settings: settings() });
+  });
+
+  app.get('/api/admin/words', (req, res) => res.json({ words: customWords() }));
+  app.post('/api/admin/words', requireSuper, (req, res) => {
+    const word = String(req.body?.word || '').trim().slice(0, 30);
+    const level = ['block', 'review', 'allow'].includes(req.body?.level) ? req.body.level : 'block';
+    if (!word) return fail(res, 400, '단어를 입력해 주세요');
+    q('INSERT INTO custom_words (word, level) VALUES (?, ?) ON CONFLICT(word) DO UPDATE SET level = excluded.level').run(word, level);
+    res.json({ ok: true });
+  });
+  app.delete('/api/admin/words/:word', requireSuper, (req, res) => {
+    q('DELETE FROM custom_words WHERE word = ?').run(req.params.word);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/admin/test-filter', (req, res) => res.json(moderate(String(req.query.text || ''), customWords())));
+
+  app.get('/api/admin/codes.csv', (req, res) => {
+    const rows = q(
+      `SELECT r.id AS region_id, r.name AS region, c.name AS track, m.name, m.code
+         FROM members m JOIN classes c ON c.id = m.class_id JOIN regions r ON r.id = c.region_id
+        ORDER BY r.sort, r.id, c.sort, c.id, m.name`
+    ).all().filter((r) => inScope(req, r.region_id));
+    const esc = (v) => `"${String(v).replace(/"/g, '""')}"`;
+    const csv = '\ufeff지역,트랙,이름,접속코드\n' + rows.map((r) => [r.region, r.track, r.name, r.code].map(esc).join(',')).join('\n');
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', 'attachment; filename="rolling-paper-codes.csv"');
+    res.send(csv);
+  });
+
+  app.use('/api', (req, res) => fail(res, 404, '없는 주소예요'));
+
+  // ── 화면 ───────────────────────────────────────────────────
+  const pub = path.join(__dirname, '..', 'public');
+  const fontDir = path.join(path.dirname(require.resolve('pretendard/package.json')), 'dist', 'web', 'variable');
+  app.use('/fonts', express.static(fontDir, { maxAge: '30d', immutable: true }));
+  app.get('/admin', (req, res) => res.sendFile(path.join(pub, 'admin.html')));
+  app.use(express.static(pub, { maxAge: '1h' }));
+
+  app.use((err, req, res, next) => {
+    console.error(err);
+    if (res.headersSent) return next(err);
+    fail(res, err.status || 500, err.status === 400 ? '잘못된 요청이에요' : '서버에 문제가 생겼어요');
+  });
+
+  return { app, db };
+}
+
+if (require.main === module) {
+  const port = Number(process.env.PORT) || 3000;
+  const { app } = createApp();
+  app.listen(port, () => console.log(`[롤링페이퍼] http://localhost:${port}  (관리자: /admin)`));
+}
+
+module.exports = { createApp };

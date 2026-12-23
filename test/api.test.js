@@ -1,0 +1,93 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const { createApp } = require('../src/server');
+
+test('쪽지 흐름: 등록 → 로그인 → 보내기 → 공개 전 잠금 → 공개 후 받은 사람만 읽기', async () => {
+  const { app, db } = createApp({ dbFile: ':memory:', adminPassword: 'pw' });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = async (method, url, body, cookie) => {
+    const r = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'rolling-paper', cookie: cookie || '' }, body: body && JSON.stringify(body) });
+    return { status: r.status, body: await r.json().catch(() => null), cookie: (r.headers.get('set-cookie') || '').split(';')[0] };
+  };
+  try {
+    const admin = (await call('POST', '/api/admin/login', { password: 'pw' })).cookie;
+    assert.ok(admin.startsWith('rp_a='));
+    let r = await call('POST', '/api/admin/members', { text: '대전, 1트랙, 가나\n대전 1트랙 다라\n부산\t3트랙\t마바\n서울 1트랙 없음' }, admin);
+    assert.strictEqual(r.body.added, 3);
+    assert.strictEqual(r.body.errors.length, 1);
+    const codes = Object.fromEntries(db.prepare('SELECT name, code, id FROM members').all().map((m) => [m.name, m]));
+
+    // 등록 안 된 사람은 못 들어온다
+    assert.strictEqual((await call('POST', '/api/login', { code: 'ZZZZZZ' })).status, 401);
+    assert.strictEqual((await call('GET', '/api/board/1')).status, 401);
+    // CSRF 헤더 없으면 거절
+    assert.strictEqual((await fetch(base + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 403);
+
+    const a = (await call('POST', '/api/login', { code: codes['가나'].code.toLowerCase() })).cookie;
+    const b = (await call('POST', '/api/login', { code: codes['다라'].code })).cookie;
+    const c = (await call('POST', '/api/login', { code: codes['마바'].code })).cookie;
+
+    r = await call('POST', '/api/notes', { recipientId: codes['다라'].id, body: '수료 축하해! 고마웠어', color: 'rose', anonymous: true }, a);
+    assert.strictEqual(r.body.status, 'approved');
+    r = await call('POST', '/api/notes', { recipientId: codes['다라'].id, body: '씨 발', color: 'pink' }, a);
+    assert.strictEqual(r.status, 400);
+    r = await call('POST', '/api/notes', { recipientId: codes['다라'].id, body: '존나 웃겼어', color: 'pink' }, c);
+    assert.strictEqual(r.body.status, 'pending');
+    r = await call('POST', '/api/notes', { recipientId: codes['가나'].id, body: '나한테 쓰기 테스트' }, a);
+    assert.strictEqual(r.status, 400);
+
+    // 기본 공개 시각(행사 후) 전에는 잠김
+    r = await call('GET', '/api/notes/inbox', null, b);
+    assert.strictEqual(r.body.locked, true);
+    assert.strictEqual(r.body.count, 1);
+    assert.deepStrictEqual(r.body.notes, []);
+
+    await call('PUT', '/api/admin/settings', { openAt: 0 }, admin);
+    r = await call('GET', '/api/notes/inbox', null, b);
+    assert.strictEqual(r.body.locked, false);
+    assert.strictEqual(r.body.notes.length, 1);
+    assert.strictEqual(r.body.notes[0].from, null); // 익명
+    // 다른 사람은 남의 쪽지를 볼 수 없다
+    assert.strictEqual((await call('GET', '/api/notes/inbox', null, c)).body.notes.length, 0);
+
+    // 검토 대기 쪽지 승인
+    const q = (await call('GET', '/api/admin/queue', null, admin)).body.notes;
+    assert.strictEqual(q.length, 1);
+    await call('POST', `/api/admin/notes/${q[0].id}/approve`, {}, admin);
+    assert.strictEqual((await call('GET', '/api/notes/inbox', null, b)).body.notes.length, 2);
+
+    // 신고하면 숨겨진다
+    const id = (await call('GET', '/api/notes/inbox', null, b)).body.notes[1].id;
+    assert.strictEqual((await call('POST', `/api/notes/${id}/report`, {}, a)).status, 404); // 받은 사람만
+    await call('POST', `/api/notes/${id}/report`, {}, b);
+    assert.strictEqual((await call('GET', '/api/notes/inbox', null, b)).body.notes.length, 1);
+
+    // 지역 매니저: 자기 지역만 보인다
+    const regions = db.prepare('SELECT id, name FROM regions').all();
+    const busan = regions.find((x) => x.name === '부산');
+    const daejeon = regions.find((x) => x.name === '대전');
+    assert.strictEqual((await call('PATCH', `/api/admin/regions/${busan.id}`, { password: 'busan-pw' }, admin)).status, 200);
+    const mgr = (await call('POST', '/api/admin/login', { password: 'busan-pw' })).cookie;
+    const ov = (await call('GET', '/api/admin/overview', null, mgr)).body;
+    assert.strictEqual(ov.role, 'region');
+    assert.deepStrictEqual(ov.regions.map((x) => x.name), ['부산']);
+    assert.strictEqual((await call('DELETE', `/api/admin/members/${codes['가나'].id}`, null, mgr)).status, 404); // 대전 수강생
+    assert.strictEqual((await call('PATCH', `/api/admin/regions/${daejeon.id}`, { openAt: 0 }, mgr)).status, 403);
+    assert.strictEqual((await call('PUT', '/api/admin/settings', { openAt: 0 }, mgr)).status, 403);
+    assert.strictEqual((await call('GET', '/api/admin/queue', null, mgr)).body.notes.length, 0); // 대전 신고는 안 보임
+
+    // 지역별 공개 시각: 대전만 다시 잠그면 대전 수강생은 잠기고 부산은 열려 있다
+    await call('PATCH', `/api/admin/regions/${daejeon.id}`, { openAt: Date.now() + 86400e3 }, admin);
+    assert.strictEqual((await call('GET', '/api/notes/inbox', null, b)).body.locked, true);
+    assert.strictEqual((await call('GET', '/api/notes/inbox', null, c)).body.locked, false);
+
+    // 다른 지역 보내기 막기 설정
+    await call('PUT', '/api/admin/settings', { crossRegion: false }, admin);
+    r = await call('POST', '/api/notes', { recipientId: codes['가나'].id, body: '부산에서 응원해요!' }, c);
+    assert.strictEqual(r.status, 403);
+  } finally {
+    server.close();
+  }
+});
