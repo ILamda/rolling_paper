@@ -114,7 +114,6 @@ function createApp({ dbFile, adminPassword } = {}) {
     subtitle: getSetting(db, 'subtitle', '함께한 시간에 고마움을 전해요'),
     openAt: Number(getSetting(db, 'open_at', String(DEFAULT_OPEN_AT))) || 0,
     maxPerPair: Number(getSetting(db, 'max_per_pair', '3')) || 3,
-    crossRegion: getSetting(db, 'cross_region', '1') === '1',
   });
   // 지역 공개 시각이 따로 있으면 그것을, 없으면 전체 공개 시각을 따른다
   const openAtFor = (regionId, s = settings()) => {
@@ -164,7 +163,8 @@ function createApp({ dbFile, adminPassword } = {}) {
     const openAt = openAtFor(m.region_id, s);
     res.json({
       me: { id: m.id, name: m.name, trackId: m.class_id, trackName: m.track_name, regionId: m.region_id, regionName: m.region_name },
-      regions: regionsWithTracks(s.crossRegion ? null : m.region_id).map((r) => ({ id: r.id, name: r.name, tracks: r.tracks })),
+      // 지역끼리는 완전히 분리: 내 지역 정보만 내려 준다
+      regions: regionsWithTracks(m.region_id).map((r) => ({ id: r.id, name: r.name, tracks: r.tracks })),
       received: counts.total || 0,
       unread: counts.unread || 0,
       open: isOpenAt(openAt),
@@ -177,8 +177,8 @@ function createApp({ dbFile, adminPassword } = {}) {
   app.get('/api/board/:trackId', requireMember, (req, res) => {
     const track = q('SELECT c.id, c.name, c.region_id, r.name AS region_name FROM classes c JOIN regions r ON r.id = c.region_id WHERE c.id = ?')
       .get(Number(req.params.trackId));
-    if (!track) return fail(res, 404, '트랙을 찾을 수 없어요');
-    if (!settings().crossRegion && track.region_id !== req.member.region_id) return fail(res, 403, '다른 지역은 볼 수 없어요');
+    // 다른 지역 트랙은 존재 여부도 알 수 없게 같은 404로 응답
+    if (!track || track.region_id !== req.member.region_id) return fail(res, 404, '트랙을 찾을 수 없어요');
     const members = q(
       `SELECT m.id, m.name,
               (SELECT COUNT(*) FROM notes n WHERE n.recipient_id = m.id AND n.sender_id = ? AND n.status IN ('approved','pending')) AS sent
@@ -199,10 +199,9 @@ function createApp({ dbFile, adminPassword } = {}) {
       .trim();
 
     const recipient = q(`${MEMBER_SQL} WHERE m.id = ?`).get(recipientId);
-    if (!recipient) return fail(res, 404, '받는 사람을 찾을 수 없어요');
+    if (!recipient || recipient.region_id !== me.region_id) return fail(res, 404, '받는 사람을 찾을 수 없어요');
     if (recipient.id === me.id) return fail(res, 400, '나에게는 쪽지를 보낼 수 없어요');
     const s = settings();
-    if (!s.crossRegion && recipient.region_id !== me.region_id) return fail(res, 403, '다른 지역에는 쪽지를 보낼 수 없어요');
 
     if (limited(`note:${me.id}`, 8, 60e3) || limited(`note10:${me.id}`, 40, 10 * 60e3)) {
       return fail(res, 429, '쪽지를 너무 빨리 보내고 있어요. 잠시 후에 다시 보내 주세요');
@@ -542,7 +541,6 @@ function createApp({ dbFile, adminPassword } = {}) {
     if (b.subtitle != null) setSetting(db, 'subtitle', String(b.subtitle).trim().slice(0, 100));
     if (b.openAt != null) setSetting(db, 'open_at', String(Number(b.openAt) || 0));
     if (b.maxPerPair != null) setSetting(db, 'max_per_pair', String(Math.min(20, Math.max(1, Number(b.maxPerPair) || 3))));
-    if (b.crossRegion != null) setSetting(db, 'cross_region', b.crossRegion ? '1' : '0');
     res.json({ ok: true, settings: settings() });
   });
 

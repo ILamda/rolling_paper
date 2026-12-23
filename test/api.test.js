@@ -14,8 +14,8 @@ test('쪽지 흐름: 등록 → 로그인 → 보내기 → 공개 전 잠금 �
   try {
     const admin = (await call('POST', '/api/admin/login', { password: 'pw' })).cookie;
     assert.ok(admin.startsWith('rp_a='));
-    let r = await call('POST', '/api/admin/members', { text: '대전, 1트랙, 가나\n대전 1트랙 다라\n부산\t3트랙\t마바\n서울 1트랙 없음' }, admin);
-    assert.strictEqual(r.body.added, 3);
+    let r = await call('POST', '/api/admin/members', { text: '대전, 1트랙, 가나\n대전 1트랙 다라\n대전 2트랙 사아\n부산\t3트랙\t마바\n서울 1트랙 없음' }, admin);
+    assert.strictEqual(r.body.added, 4);
     assert.strictEqual(r.body.errors.length, 1);
     const codes = Object.fromEntries(db.prepare('SELECT name, code, id FROM members').all().map((m) => [m.name, m]));
 
@@ -28,12 +28,13 @@ test('쪽지 흐름: 등록 → 로그인 → 보내기 → 공개 전 잠금 �
     const a = (await call('POST', '/api/login', { code: codes['가나'].code.toLowerCase() })).cookie;
     const b = (await call('POST', '/api/login', { code: codes['다라'].code })).cookie;
     const c = (await call('POST', '/api/login', { code: codes['마바'].code })).cookie;
+    const d = (await call('POST', '/api/login', { code: codes['사아'].code })).cookie;
 
     r = await call('POST', '/api/notes', { recipientId: codes['다라'].id, body: '수료 축하해! 고마웠어', color: 'rose', anonymous: true }, a);
     assert.strictEqual(r.body.status, 'approved');
     r = await call('POST', '/api/notes', { recipientId: codes['다라'].id, body: '씨 발', color: 'pink' }, a);
     assert.strictEqual(r.status, 400);
-    r = await call('POST', '/api/notes', { recipientId: codes['다라'].id, body: '존나 웃겼어', color: 'pink' }, c);
+    r = await call('POST', '/api/notes', { recipientId: codes['다라'].id, body: '존나 웃겼어', color: 'pink' }, d);
     assert.strictEqual(r.body.status, 'pending');
     r = await call('POST', '/api/notes', { recipientId: codes['가나'].id, body: '나한테 쓰기 테스트' }, a);
     assert.strictEqual(r.status, 400);
@@ -83,10 +84,16 @@ test('쪽지 흐름: 등록 → 로그인 → 보내기 → 공개 전 잠금 �
     assert.strictEqual((await call('GET', '/api/notes/inbox', null, b)).body.locked, true);
     assert.strictEqual((await call('GET', '/api/notes/inbox', null, c)).body.locked, false);
 
-    // 다른 지역 보내기 막기 설정
-    await call('PUT', '/api/admin/settings', { crossRegion: false }, admin);
+    // 지역 완전 분리: 부산 수강생은 대전의 존재조차 알 수 없다
+    const meC = (await call('GET', '/api/me', null, c)).body;
+    assert.deepStrictEqual(meC.regions.map((x) => x.name), ['부산']);
+    const daejeonTrack = db.prepare('SELECT id FROM classes WHERE region_id = ? LIMIT 1').get(daejeon.id).id;
+    assert.strictEqual((await call('GET', `/api/board/${daejeonTrack}`, null, c)).status, 404);
     r = await call('POST', '/api/notes', { recipientId: codes['가나'].id, body: '부산에서 응원해요!' }, c);
-    assert.strictEqual(r.status, 403);
+    assert.strictEqual(r.status, 404);
+    // 같은 지역 다른 트랙은 가능
+    r = await call('POST', '/api/notes', { recipientId: codes['가나'].id, body: '2트랙에서 응원해요!' }, d);
+    assert.strictEqual(r.body.status, 'approved');
   } finally {
     server.close();
   }

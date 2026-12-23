@@ -154,6 +154,7 @@ a { color: inherit; }
   border-bottom: 1px solid var(--line);
 }
 .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1rem; letter-spacing: -0.02em; white-space: nowrap; text-decoration: none; }
+.region-tag { padding: 3px 10px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); font-size: .78rem; font-weight: 700; }
 .logo-mark { position: relative; width: 22px; height: 22px; flex: none; }
 .logo-mark i { position: absolute; inset: 0; border-radius: 3px; }
 .logo-mark i:first-child { background: var(--sky); transform: rotate(-10deg) translate(-3px, 1px); }
@@ -211,7 +212,7 @@ main { padding: 48px clamp(16px, 3vw, 32px) 112px; max-width: 1200px; margin: 0 
 }
 .person .info { flex: 1; min-width: 0; }
 .person .name { display: block; font-weight: 650; font-size: .98rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.person .act { display: block; font-size: .78rem; color: var(--ink-3); margin-top: 2px; }
+.person .act { display: block; font-size: .78rem; color: var(--ink-3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .person:hover:not(:disabled) .act { color: var(--primary); }
 .pill { flex: none; padding: 3px 8px; border-radius: 999px; font-size: .72rem; font-weight: 700; background: #eaf5ee; color: var(--ok); }
 .pill.me-pill { background: var(--primary-soft); color: var(--primary); }

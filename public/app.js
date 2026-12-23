@@ -127,7 +127,7 @@
         h('section',
           h('p.eyebrow', '디지털 과정 수료를 축하합니다'),
           h('h1', meta.title),
-          h('p.lead', meta.subtitle || '함께한 동료에게 마음을 남겨 주세요.', h('br'), '대전 · 대구 · 부산, 모든 트랙이 함께합니다.'),
+          h('p.lead', meta.subtitle || '함께한 동료에게 마음을 남겨 주세요.'),
           h('div.hero-stack', samples.map(([c, t, pos, r]) => {
             const s = sticky({ color: c, r }, h('div.text', t));
             Object.assign(s.style, pos);
@@ -154,7 +154,7 @@
         badge ? h(`span.count${me.open ? '.new' : ''}`, String(badge)) : null);
     $app.replaceChildren(
       h('header.topbar',
-        h('a.logo', { href: '#/board' }, h('span.logo-mark', h('i'), h('i')), meta.title),
+        h('a.logo', { href: '#/board' }, h('span.logo-mark', h('i'), h('i')), meta.title, h('span.region-tag', me.me.regionName)),
         h('nav.seg', { 'aria-label': '메뉴' },
           link(`#/board/${lastTrack || me.me.trackId}`, '동료 찾기', 'board'),
           link('#/inbox', '받은 쪽지', 'inbox', n),

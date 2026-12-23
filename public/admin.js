@@ -301,7 +301,6 @@
       const title = h('input.input', { value: s.title, style: 'width:100%' });
       const subtitle = h('input.input', { value: s.subtitle, style: 'width:100%' });
       const maxPer = h('input.input', { type: 'number', min: 1, max: 20, value: s.maxPerPair, style: 'width:90px' });
-      const cross = h('input', { type: 'checkbox', checked: s.crossRegion });
       panels.push(
         h('section.panel',
           h('h2', '전체 공개 시각'),
@@ -327,11 +326,10 @@
           h('div', { style: 'display:grid;gap:14px;margin-top:14px' },
             h('label', h('div.field-label', '페이지 제목'), title),
             h('label', h('div.field-label', '부제목'), subtitle),
-            h('label', h('div.field-label', '한 사람에게 보낼 수 있는 쪽지 수'), maxPer),
-            h('label.switch', cross, h('span.track'), '다른 지역 수강생에게도 쪽지 보내기 허용')
+            h('label', h('div.field-label', '한 사람에게 보낼 수 있는 쪽지 수'), maxPer)
           ),
           h('div', { style: 'margin-top:16px' }, h('button.btn.small', { onclick: act(async () => {
-            await api('PUT', '/api/admin/settings', { title: title.value, subtitle: subtitle.value, maxPerPair: Number(maxPer.value), crossRegion: cross.checked });
+            await api('PUT', '/api/admin/settings', { title: title.value, subtitle: subtitle.value, maxPerPair: Number(maxPer.value) });
             toast('저장했어요');
             load();
           }) }, '저장'))
