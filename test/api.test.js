@@ -25,10 +25,10 @@ test('쪽지 흐름: 등록 → 로그인 → 보내기 → 공개 전 잠금 �
       .map((x) => `${x.region} ${x.name}`);
     assert.deepStrictEqual(trackNames, ['대전 디지털마케팅', '대전 AX 워크플로우', '대전 운영진', '대구 AX 워크플로우', '대구 스마트 팩토리', '대구 운영진', '부산 스마트 팩토리', '부산 디지털마케팅', '부산 AX 워크플로우', '부산 운영진']);
     const codes = Object.fromEntries(db.prepare('SELECT name, code, id FROM members').all().map((m) => [m.name, m]));
-    // 명단이 두 지역에 있으면 기본 지역을 정할 수 없다 (DEFAULT_REGION으로 지정 가능)
-    assert.strictEqual((await call('GET', '/api/join-default')).status, 404);
-    process.env.DEFAULT_REGION = '대전';
+    // 명단이 여러 지역에 있으면 첫 지역(대전), DEFAULT_REGION으로 바꿀 수 있다
     assert.strictEqual((await call('GET', '/api/join-default')).body.key, djKey);
+    process.env.DEFAULT_REGION = '부산';
+    assert.notStrictEqual((await call('GET', '/api/join-default')).body.key, djKey);
     delete process.env.DEFAULT_REGION;
 
     // 등록 안 된 사람은 못 들어온다
