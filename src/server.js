@@ -165,6 +165,19 @@ function createApp({ dbFile, adminPassword } = {}) {
   const regionByKey = (key) => q('SELECT id, name FROM regions WHERE join_key = ?').get(String(key || '').toLowerCase());
   const validPin = (p) => /^\d{4}$/.test(p);
 
+  // 기본 주소(/)로 들어왔을 때 쓸 지역: DEFAULT_REGION 환경 변수 → 명단이 있는 지역이 하나뿐이면 그 지역 → 명단이 아직 없으면 첫 지역
+  app.get('/api/join-default', (req, res) => {
+    const regions = q(`SELECT r.id, r.name, r.join_key, (SELECT COUNT(*) FROM members m JOIN classes c ON c.id = m.class_id WHERE c.region_id = r.id) AS n
+                         FROM regions r ORDER BY r.sort, r.id`).all();
+    const want = String(process.env.DEFAULT_REGION || '').trim();
+    const withMembers = regions.filter((r) => r.n > 0);
+    const r = (want && regions.find((x) => x.name === want))
+      || (withMembers.length === 1 ? withMembers[0] : null)
+      || (withMembers.length === 0 ? regions[0] : null);
+    if (!r) return fail(res, 404, '지역 입장 링크로 들어와 주세요');
+    res.json({ key: r.join_key });
+  });
+
   app.get('/api/join/:key', (req, res) => {
     if (limited(`joinv:${req.ip}`, 60, 10 * 60e3)) return fail(res, 429, '시도가 너무 많아요. 잠시 뒤에 다시 해 주세요');
     const r = regionByKey(req.params.key);

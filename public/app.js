@@ -149,7 +149,7 @@
     );
     const key = joinKey();
     if (key) renderJoin(panel, key);
-    else renderCodeLogin(panel, false);
+    else api('GET', '/api/join-default').then((d) => renderJoin(panel, d.key), () => renderCodeLogin(panel, false));
   }
 
   // 예비용: 접속 코드로 들어가기
@@ -192,7 +192,14 @@
     try {
       data = await api('GET', `/api/join/${encodeURIComponent(key)}`);
     } catch (ex) {
-      if (ex.status === 404) { try { localStorage.removeItem('rp_join'); } catch {} }
+      if (ex.status === 404) {
+        try { localStorage.removeItem('rp_join'); } catch {}
+        // 예전에 기억한 링크가 바뀌었으면 기본 지역으로 다시 시도
+        if (!/^\/j\//.test(location.pathname)) {
+          const d = await api('GET', '/api/join-default').catch(() => null);
+          if (d && d.key !== key) return renderJoin(panel, d.key);
+        }
+      }
       fill(panel, h('h2', '입장 링크 확인'), h('p.sub', ex.message), h('button.btn.secondary.block', { onclick: () => renderCodeLogin(panel, false) }, '접속 코드로 들어가기'));
       return;
     }
@@ -221,7 +228,7 @@
       h('p.sub', '트랙을 고르고 내 이름을 누르세요.'),
       search, chips, names,
       h('p.note-fine', '명단에 내 이름이 없으면 운영진에게 알려 주세요.'),
-      h('button.link', { type: 'button', onclick: () => renderCodeLogin(panel, true) }, '접속 코드가 있어요')
+      h('a.staff-link', { href: '/admin' }, '운영진 로그인 →')
     );
     if (!data.tracks.length) names.replaceChildren(h('p.sub', '아직 등록된 명단이 없어요.'));
     else draw();

@@ -14,6 +14,9 @@ test('쪽지 흐름: 등록 → 로그인 → 보내기 → 공개 전 잠금 �
   try {
     const admin = (await call('POST', '/api/admin/login', { password: 'pw' })).cookie;
     assert.ok(admin.startsWith('rp_a='));
+    // 명단이 없을 땐 기본 주소가 첫 지역(대전)으로 연결된다
+    const djKey = db.prepare("SELECT join_key FROM regions WHERE name = '대전'").get().join_key;
+    assert.strictEqual((await call('GET', '/api/join-default')).body.key, djKey);
     let r = await call('POST', '/api/admin/members', { text: '대전, 디지털마케팅, 가나\n대전 디지털 마케팅 다라\n대전 AX 워크플로우 사아\n부산\tAX워크플로우\t마바\n서울 디지털마케팅 없음' }, admin);
     assert.strictEqual(r.body.added, 4);
     assert.strictEqual(r.body.errors.length, 1);
@@ -22,6 +25,11 @@ test('쪽지 흐름: 등록 → 로그인 → 보내기 → 공개 전 잠금 �
       .map((x) => `${x.region} ${x.name}`);
     assert.deepStrictEqual(trackNames, ['대전 디지털마케팅', '대전 AX 워크플로우', '대전 운영진', '대구 AX 워크플로우', '대구 스마트 팩토리', '대구 운영진', '부산 스마트 팩토리', '부산 디지털마케팅', '부산 AX 워크플로우', '부산 운영진']);
     const codes = Object.fromEntries(db.prepare('SELECT name, code, id FROM members').all().map((m) => [m.name, m]));
+    // 명단이 두 지역에 있으면 기본 지역을 정할 수 없다 (DEFAULT_REGION으로 지정 가능)
+    assert.strictEqual((await call('GET', '/api/join-default')).status, 404);
+    process.env.DEFAULT_REGION = '대전';
+    assert.strictEqual((await call('GET', '/api/join-default')).body.key, djKey);
+    delete process.env.DEFAULT_REGION;
 
     // 등록 안 된 사람은 못 들어온다
     assert.strictEqual((await call('POST', '/api/login', { code: 'ZZZZZZ' })).status, 401);
